@@ -1,0 +1,35 @@
+{
+  "ModGenericComponent": {
+    "DisplayNameLocalizationId": "GAMEPLAY_SP_Notebook",
+    "DescriptionLocalizatonId": "GAMEPLAY_SP_NotebookDesc",
+    "InventoryActionLocalizationId": "GAMEPLAY_SP_ActionOpen",
+    "WeightKG": 0.45,
+    "DaysToDecay": 0,
+    "MaxHP": 100.0,
+    "InitialCondition": "Perfect",
+    "InventoryCategory": "Tool",
+    "PickUpAudio": "Play_SndInvPaperPickUp",
+    "PutBackAudio": "Play_SndInvPaperPutBack",
+    "StowAudio": "Play_SndInvPaperPutBack",
+    "WornOutAudio": "",
+    "InspectOnPickup": true,
+    "InspectDistance": 0.28,
+    "InspectAngles": [
+      25.0,
+      -20.0,
+      -15.0
+    ],
+    "InspectOffset": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "InspectScale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "NormalModel": "ModelNormal",
+    "InspectModel": "ModelInspect"
+  }
+}

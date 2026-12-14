@@ -1,0 +1,46 @@
+{
+  "ModGenericComponent": {
+    "DisplayNameLocalizationId": "GAMEPLAY_SP_ScissorBlade",
+    "DescriptionLocalizatonId": "GAMEPLAY_SP_ScissorBladeDesc",
+    "InventoryActionLocalizationId": "",
+    "WeightKG": 0.07,
+    "DaysToDecay": 0,
+    "MaxHP": 100.0,
+    "InitialCondition": "Perfect",
+    "InventoryCategory": "Material",
+    "PickUpAudio": "Play_SndInvMetalSmallPickUp",
+    "PutBackAudio": "Play_SndInvMetalSmallPutBack",
+    "StowAudio": "Play_SndInvMetalSmallPutBack",
+    "WornOutAudio": "",
+    "InspectOnPickup": true,
+    "InspectDistance": 0.22,
+    "InspectAngles": [
+      15.0,
+      30.0,
+      20.0
+    ],
+    "InspectOffset": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "InspectScale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "NormalModel": "ModelNormal",
+    "InspectModel": "ModelInspect"
+  },
+  "ModHarvestableBehaviour": {
+    "Audio": "Play_HarvestingMetalSaw",
+    "Minutes": 10,
+    "YieldCounts": [
+      1
+    ],
+    "YieldNames": [
+      "GEAR_ScrapMetal"
+    ],
+    "RequiredToolNames": []
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "ModGenericComponent": {
+    "DisplayNameLocalizationId": "GAMEPLAY_SP_TornPage",
+    "DescriptionLocalizatonId": "GAMEPLAY_SP_TornPageDesc",
+    "InventoryActionLocalizationId": "GAMEPLAY_SP_ActionRead",
+    "WeightKG": 0.01,
+    "DaysToDecay": 0,
+    "MaxHP": 100.0,
+    "InitialCondition": "Perfect",
+    "InventoryCategory": "Firestarting",
+    "PickUpAudio": "Play_SndInvPaperPickUp",
+    "PutBackAudio": "Play_SndInvPaperPutBack",
+    "StowAudio": "Play_SndInvPaperPutBack",
+    "WornOutAudio": "",
+    "InspectOnPickup": false,
+    "InspectDistance": 0.25,
+    "InspectAngles": [
+      20.0,
+      -15.0,
+      -10.0
+    ],
+    "InspectOffset": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "InspectScale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "NormalModel": "ModelNormal",
+    "InspectModel": "ModelInspect"
+  },
+  "ModTinderBehaviour": {},
+  "ModBurnableBehaviour": {
+    "BurningMinutes": 5,
+    "BurningMinutesBeforeAllowedToAdd": 0.0,
+    "TempIncrease": 1.0
+  }
+}

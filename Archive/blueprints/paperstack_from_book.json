@@ -1,0 +1,23 @@
+{
+  "Name": "Blueprint_SP_PaperStackFromBook",
+  "RequiredGear": [
+    {
+      "Item": "GEAR_BookA",
+      "Count": 1,
+      "Units": "Count"
+    }
+  ],
+  "RequiredPowder": [],
+  "RequiredLiquid": [],
+  "RequiredTool": "GEAR_Scissors",
+  "OptionalTools": [],
+  "CraftedResult": "GEAR_PaperStack",
+  "CraftedResultCount": 1,
+  "DurationMinutes": 10,
+  "CraftingAudio": "Play_HarvestingPaper",
+  "RequiresLight": true,
+  "RequiredCraftingLocation": "Anywhere",
+  "AppliedSkill": "None",
+  "ImprovedSkill": "None",
+  "RequiresLitFire": false
+}

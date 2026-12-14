@@ -1,0 +1,126 @@
+{
+  "GAMEPLAY_SP_ActionOpen": {
+    "English": "Open",
+    "Russian": "Открыть"
+  },
+  "GAMEPLAY_SP_ActionRead": {
+    "English": "Read",
+    "Russian": "Читать"
+  },
+  "GAMEPLAY_SP_ActionWrite": {
+    "English": "Open Notebook",
+    "Russian": "Открыть блокнот"
+  },
+  "GAMEPLAY_SP_PenBlue": {
+    "English": "Blue Ballpoint Pen",
+    "Russian": "Синяя шариковая ручка"
+  },
+  "GAMEPLAY_SP_PenBlueDesc": {
+    "English": "A reliable ballpoint pen with dark blue ink. Can be used to write notes and draw sketches in a crafted notebook or on torn sheets. Ink cannot be erased with a regular rubber eraser.",
+    "Russian": "Надёжная шариковая ручка с синими чернилами. Позволяет делать записи и зарисовки в блокноте или на отдельных листах. Обычный ластик такие чернила не берёт."
+  },
+  "GAMEPLAY_SP_PenRed": {
+    "English": "Red Ballpoint Pen",
+    "Russian": "Красная шариковая ручка"
+  },
+  "GAMEPLAY_SP_PenRedDesc": {
+    "English": "A ballpoint pen filled with bright red ink. Ideal for highlighting critical warnings, supply caches, and danger zones in your survival notebook.",
+    "Russian": "Шариковая ручка с яркими красными чернилами. Отлично подходит для выделения важных заметок, тайников и опасных маршрутов в походном блокноте."
+  },
+  "GAMEPLAY_SP_PenBlack": {
+    "English": "Black Ballpoint Pen",
+    "Russian": "Чёрная шариковая ручка"
+  },
+  "GAMEPLAY_SP_PenBlackDesc": {
+    "English": "A classic office ballpoint pen with crisp black ink for permanent journal entries in your leather notebook.",
+    "Russian": "Классическая канцелярская ручка с чёткими чёрными чернилами для долговечных записей в походном блокноте."
+  },
+  "GAMEPLAY_SP_PenGreen": {
+    "English": "Green Ballpoint Pen",
+    "Russian": "Зелёная шариковая ручка"
+  },
+  "GAMEPLAY_SP_PenGreenDesc": {
+    "English": "A ballpoint pen with forest-green ink. Useful for color-coding medicinal herbs, safe shelters, and hunting notes in your notebook.",
+    "Russian": "Шариковая ручка с тёмно-зелёными чернилами. Удобна для цветовой разметки списков припасов, убежищ и охотничьих заметок."
+  },
+  "GAMEPLAY_SP_PenMulti": {
+    "English": "Multicolor 4-in-1 Pen",
+    "Russian": "Многоцветная ручка (4 цвета)"
+  },
+  "GAMEPLAY_SP_PenMultiDesc": {
+    "English": "A rare four-color retractable pen carrying black, blue, red, and green ink cartridges in a single body. Lets you switch ink colors freely while writing in a notebook.",
+    "Russian": "Редкая четырёхцветная автоматическая ручка со стержнями чёрного, синего, красного и зелёного цветов в одном корпусе. Позволяет свободно переключать цвет прямо во время письма."
+  },
+  "GAMEPLAY_SP_PencilEraser": {
+    "English": "Pencil with Eraser",
+    "Russian": "Карандаш с ластиком"
+  },
+  "GAMEPLAY_SP_PencilEraserDesc": {
+    "English": "A wooden graphite pencil tipped with a built-in rubber eraser. Can survey the local map much more cleanly and durably than lump charcoal, and both writes and erases graphite notes in a notebook.",
+    "Russian": "Деревянный графитовый карандаш со встроенным ластиком на конце. Позволяет многократно зарисовывать карту местности вместо древесного угля, а также писать и стирать карандашные записи в блокноте."
+  },
+  "GAMEPLAY_SP_Pencil": {
+    "English": "Wooden Pencil",
+    "Russian": "Обычный карандаш"
+  },
+  "GAMEPLAY_SP_PencilDesc": {
+    "English": "A simple hexagonal graphite pencil without an eraser cap. Great for surveying the map in place of charcoal and writing in a notebook, though erasing its marks in Realistic mode requires a separate eraser.",
+    "Russian": "Простой деревянный карандаш без ластика на торце. Подходит для многократной зарисовки карты вместо древесного угля и ведения записей в блокноте, но для стирания в реалистичном режиме потребуется ластик."
+  },
+  "GAMEPLAY_SP_EraserDual": {
+    "English": "Dual Rubber Eraser",
+    "Russian": "Двухцветный ластик"
+  },
+  "GAMEPLAY_SP_EraserDualDesc": {
+    "English": "A classic pink-and-blue rubber eraser. Cleanly removes graphite pencil notes and sketches from notebook pages without damaging the paper.",
+    "Russian": "Классический мягкий двухцветный ластик. Чисто стирает карандашные записи и рисунки со страниц блокнота, не повреждая бумагу."
+  },
+  "GAMEPLAY_SP_EraserSand": {
+    "English": "Abrasive Grit Eraser",
+    "Russian": "Абразивный песчаный ластик"
+  },
+  "GAMEPLAY_SP_EraserSandDesc": {
+    "English": "A dense sand-grit ink eraser. Easily erases graphite pencil, and in Realistic mode can even scrape away ballpoint pen ink at the cost of heavy eraser wear and visible scuffing on the paper surface.",
+    "Russian": "Плотный ластик с абразивной крошкой. Легко стирает карандаш, а в реалистичном режиме способен соскоблить даже чернила шариковой ручки — ценой повышенного износа ластика и лёгкой потёртости бумаги."
+  },
+  "GAMEPLAY_SP_Notebook": {
+    "English": "Leather Survival Notebook",
+    "Russian": "Кожаный походный блокнот"
+  },
+  "GAMEPLAY_SP_NotebookDesc": {
+    "English": "A hand-stitched field notebook bound in cured leather. Holds 20 pages initially and can be expanded up to 60 pages with extra paper stacks and a sewing kit. Pages can be flipped, written on with pens or pencils, or torn out.",
+    "Russian": "Самодельный походный блокнот в обложке из высушенной кожи. Вмещает 20 страниц с возможностью подшить новые листы стопкой бумаги и швейным набором (до 60 страниц). Страницы можно листать, исписывать и вырывать."
+  },
+  "GAMEPLAY_SP_TornPage": {
+    "English": "Torn Notebook Page",
+    "Russian": "Вырванный лист из блокнота"
+  },
+  "GAMEPLAY_SP_TornPageDesc": {
+    "English": "A single paper sheet ripped from a survival notebook. Can be read, updated with additional notes, left on a table, or burned as tinder in a fire.",
+    "Russian": "Отдельный бумажный лист, вырванный из блокнота. Его можно прочитать, дополнить записями, выложить на стол или сжечь в костре как трут."
+  },
+  "GAMEPLAY_SP_Scissors": {
+    "English": "Household Scissors",
+    "Russian": "Канцелярские ножницы"
+  },
+  "GAMEPLAY_SP_ScissorsDesc": {
+    "English": "Lightweight steel scissors (0.15 kg). Rapidly cuts curtains, pillows, towels, and old clothing into cloth, speeds up sewing repairs and cloth crafting, and cuts 3 bandages per cloth. Poorly suited for frozen carcasses and useless on wood or metal. Sharpened with a whetstone or disassembled into 2 blades.",
+    "Russian": "Лёгкие стальные ножницы (0.15 кг). Заметно ускоряют нарезку штор, подушек, полотенец и старой одежды на ткань без износа ножа, дают бонус к скорости шитья и позволяют вырезать 3 бинта из 1 ткани. Почти непригодны для туш и бесполезны для дерева и металла. Затачиваются точильным камнем или разбираются на 2 лезвия."
+  },
+  "GAMEPLAY_SP_ScissorBlade": {
+    "English": "Scissor Blade",
+    "Russian": "Лезвие от ножниц"
+  },
+  "GAMEPLAY_SP_ScissorBladeDesc": {
+    "English": "One half of a disassembled pair of steel scissors. Two blades wrapped with a piece of cloth can be fashioned into an improvised scissor knife, or broken down into scrap metal.",
+    "Russian": "Стальная половинка разобранных ножниц. Из двух таких лезвий и куска ткани можно собрать самодельный нож, либо разобрать лезвие на металлолом."
+  },
+  "GAMEPLAY_SP_ScissorKnife": {
+    "English": "Improvised Scissor Knife",
+    "Russian": "Нож из ножниц"
+  },
+  "GAMEPLAY_SP_ScissorKnifeDesc": {
+    "English": "A makeshift survival shiv made by binding two scissor blades together with cloth. Performs all utility tasks of a regular knife, though its light blades deal less damage than any standard knife during wildlife struggles.",
+    "Russian": "Самодельный нож из двух скреплённых лезвий от ножниц с обмотанной тканью рукоятью. Выполняет все бытовые и рабочие функции обычного ножа, однако в схватке с хищниками наносит меньше урона, чем любой другой нож."
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "ModToolComponent": {
+    "DisplayNameLocalizationId": "GAMEPLAY_SP_ScissorKnife",
+    "DescriptionLocalizatonId": "GAMEPLAY_SP_ScissorKnifeDesc",
+    "InventoryActionLocalizationId": "",
+    "WeightKG": 0.2,
+    "DaysToDecay": 0,
+    "MaxHP": 100.0,
+    "InitialCondition": "Perfect",
+    "InventoryCategory": "Tool",
+    "PickUpAudio": "Play_SndInvKnifePickUp",
+    "PutBackAudio": "Play_SndInvKnifePutBack",
+    "StowAudio": "Play_SndInvKnifePutBack",
+    "WornOutAudio": "",
+    "InspectOnPickup": true,
+    "InspectDistance": 0.25,
+    "InspectAngles": [
+      20.0,
+      30.0,
+      20.0
+    ],
+    "InspectOffset": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "InspectScale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "NormalModel": "ModelNormal",
+    "InspectModel": "ModelInspect",
+    "ToolType": "Knife",
+    "DegradeOnUse": 3.5,
+    "Usage": "All",
+    "SkillBonus": 0,
+    "CraftingTimeMultiplier": 1.15,
+    "DegradePerHourCrafting": 6.0,
+    "BreakDown": true,
+    "BreakDownTimeMultiplier": 0.85,
+    "ForceLocks": false,
+    "ForceLockAudio": "",
+    "IceFishingHole": true,
+    "IceFishingHoleDegradeOnUse": 12.0,
+    "IceFishingHoleMinutes": 35,
+    "IceFishingHoleAudio": "Play_IceFishingClearingSheet",
+    "CarcassHarvesting": true,
+    "MinutesPerKgMeat": 14,
+    "MinutesPerKgFrozenMeat": 28,
+    "MinutesPerHide": 25,
+    "MinutesPerGut": 15,
+    "DegradePerHourHarvesting": 15.0,
+    "StruggleBonus": true,
+    "DamageMultiplier": 0.75,
+    "FleeChanceMultiplier": 0.85,
+    "TapMultiplier": 0.95,
+    "CanPuncture": true,
+    "BleedoutMultiplier": 1.4
+  },
+  "ModSharpenableBehaviour": {
+    "Tools": [
+      "GEAR_SharpeningStone"
+    ],
+    "MinutesMin": 12,
+    "MinutesMax": 18,
+    "ConditionMin": 12.0,
+    "ConditionMax": 25.0,
+    "Audio": "Play_Sharpening"
+  },
+  "ModHarvestableBehaviour": {
+    "Audio": "Play_HarvestingMetalSaw",
+    "Minutes": 15,
+    "YieldCounts": [
+      1,
+      1
+    ],
+    "YieldNames": [
+      "GEAR_ScrapMetal",
+      "GEAR_Cloth"
+    ],
+    "RequiredToolNames": []
+  }
+}

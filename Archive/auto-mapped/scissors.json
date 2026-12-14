@@ -1,0 +1,82 @@
+{
+  "ModToolComponent": {
+    "DisplayNameLocalizationId": "GAMEPLAY_SP_Scissors",
+    "DescriptionLocalizatonId": "GAMEPLAY_SP_ScissorsDesc",
+    "InventoryActionLocalizationId": "",
+    "WeightKG": 0.15,
+    "DaysToDecay": 0,
+    "MaxHP": 100.0,
+    "InitialCondition": "Random",
+    "InventoryCategory": "Tool",
+    "PickUpAudio": "Play_SndInvMetalSmallPickUp",
+    "PutBackAudio": "Play_SndInvMetalSmallPutBack",
+    "StowAudio": "Play_SndInvMetalSmallPutBack",
+    "WornOutAudio": "",
+    "InspectOnPickup": true,
+    "InspectDistance": 0.24,
+    "InspectAngles": [
+      20.0,
+      30.0,
+      15.0
+    ],
+    "InspectOffset": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "InspectScale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "NormalModel": "ModelNormal",
+    "InspectModel": "ModelInspect",
+    "ToolType": "None",
+    "DegradeOnUse": 1.0,
+    "Usage": "All",
+    "SkillBonus": 5,
+    "CraftingTimeMultiplier": 0.7,
+    "DegradePerHourCrafting": 2.0,
+    "BreakDown": true,
+    "BreakDownTimeMultiplier": 0.5,
+    "ForceLocks": false,
+    "ForceLockAudio": "",
+    "IceFishingHole": false,
+    "IceFishingHoleDegradeOnUse": 0.0,
+    "IceFishingHoleMinutes": 0,
+    "IceFishingHoleAudio": "",
+    "CarcassHarvesting": true,
+    "MinutesPerKgMeat": 45,
+    "MinutesPerKgFrozenMeat": 90,
+    "MinutesPerHide": 75,
+    "MinutesPerGut": 45,
+    "DegradePerHourHarvesting": 40.0,
+    "StruggleBonus": false,
+    "DamageMultiplier": 0.5,
+    "FleeChanceMultiplier": 0.5,
+    "TapMultiplier": 0.8,
+    "CanPuncture": false,
+    "BleedoutMultiplier": 2.0
+  },
+  "ModSharpenableBehaviour": {
+    "Tools": [
+      "GEAR_SharpeningStone"
+    ],
+    "MinutesMin": 10,
+    "MinutesMax": 15,
+    "ConditionMin": 15.0,
+    "ConditionMax": 30.0,
+    "Audio": "Play_Sharpening"
+  },
+  "ModHarvestableBehaviour": {
+    "Audio": "Play_HarvestingMetalSaw",
+    "Minutes": 15,
+    "YieldCounts": [
+      2
+    ],
+    "YieldNames": [
+      "GEAR_ScissorBlade"
+    ],
+    "RequiredToolNames": []
+  }
+}

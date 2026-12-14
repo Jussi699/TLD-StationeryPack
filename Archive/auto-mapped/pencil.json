@@ -1,0 +1,39 @@
+{
+  "ModCharcoalComponent": {
+    "DisplayNameLocalizationId": "GAMEPLAY_SP_Pencil",
+    "DescriptionLocalizatonId": "GAMEPLAY_SP_PencilDesc",
+    "InventoryActionLocalizationId": "",
+    "WeightKG": 0.015,
+    "DaysToDecay": 0,
+    "MaxHP": 100.0,
+    "InitialCondition": "Random",
+    "InventoryCategory": "Tool",
+    "PickUpAudio": "Play_SndInvGenericPickUp",
+    "PutBackAudio": "Play_InventoryStow",
+    "StowAudio": "Play_InventoryStow",
+    "WornOutAudio": "",
+    "InspectOnPickup": true,
+    "InspectDistance": 0.22,
+    "InspectAngles": [
+      0.0,
+      35.0,
+      25.0
+    ],
+    "InspectOffset": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "InspectScale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "NormalModel": "ModelNormal",
+    "InspectModel": "ModelInspect",
+    "SurveyGameMinutes": 15.0,
+    "SurveyRealSeconds": 3.0,
+    "SurveySkillExtendedHours": 1.0,
+    "SurveyLoopAudio": "Play_MapCharcoalWriting"
+  }
+}

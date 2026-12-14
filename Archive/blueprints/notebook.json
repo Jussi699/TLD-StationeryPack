@@ -1,0 +1,28 @@
+{
+  "Name": "Blueprint_SP_Notebook",
+  "RequiredGear": [
+    {
+      "Item": "GEAR_LeatherDried",
+      "Count": 2,
+      "Units": "Count"
+    },
+    {
+      "Item": "GEAR_PaperStack",
+      "Count": 1,
+      "Units": "Count"
+    }
+  ],
+  "RequiredPowder": [],
+  "RequiredLiquid": [],
+  "RequiredTool": "GEAR_SewingKit",
+  "OptionalTools": [],
+  "CraftedResult": "GEAR_Notebook",
+  "CraftedResultCount": 1,
+  "DurationMinutes": 60,
+  "CraftingAudio": "Play_CraftingCloth",
+  "RequiresLight": true,
+  "RequiredCraftingLocation": "Anywhere",
+  "AppliedSkill": "ClothingRepair",
+  "ImprovedSkill": "ClothingRepair",
+  "RequiresLitFire": false
+}

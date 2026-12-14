@@ -1,0 +1,35 @@
+{
+  "ModGenericComponent": {
+    "DisplayNameLocalizationId": "GAMEPLAY_SP_EraserSand",
+    "DescriptionLocalizatonId": "GAMEPLAY_SP_EraserSandDesc",
+    "InventoryActionLocalizationId": "",
+    "WeightKG": 0.025,
+    "DaysToDecay": 0,
+    "MaxHP": 100.0,
+    "InitialCondition": "Random",
+    "InventoryCategory": "Tool",
+    "PickUpAudio": "Play_SndInvGenericPickUp",
+    "PutBackAudio": "Play_InventoryStow",
+    "StowAudio": "Play_InventoryStow",
+    "WornOutAudio": "",
+    "InspectOnPickup": true,
+    "InspectDistance": 0.16,
+    "InspectAngles": [
+      25.0,
+      35.0,
+      0.0
+    ],
+    "InspectOffset": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "InspectScale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "NormalModel": "ModelNormal",
+    "InspectModel": "ModelInspect"
+  }
+}

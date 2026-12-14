@@ -1,0 +1,155 @@
+# StationeryPack Loot Table Spawns
+# Offices & Filing Cabinets (Camp Office, Carter Dam, Milton Bank/Post Office, Quonset, Airfield, Radio Huts)
+loottable=LootTableFileCabinet
+item=GEAR_PenBlue w=14
+item=GEAR_PenBlack w=14
+item=GEAR_PenRed w=7
+item=GEAR_PenGreen w=5
+item=GEAR_PenMulti w=2
+item=GEAR_PencilEraser w=14
+item=GEAR_Pencil w=14
+item=GEAR_EraserDual w=10
+item=GEAR_EraserSand w=8
+item=GEAR_Scissors w=10
+item=GEAR_PaperStack w=18
+
+loottable=LootTablebriefcase
+item=GEAR_PenBlue w=16
+item=GEAR_PenBlack w=16
+item=GEAR_PenRed w=8
+item=GEAR_PenGreen w=6
+item=GEAR_PenMulti w=3
+item=GEAR_PencilEraser w=12
+item=GEAR_EraserDual w=8
+item=GEAR_EraserSand w=8
+item=GEAR_PaperStack w=16
+
+# Houses, Bedrooms, Dressers, Bedside End Tables & Sewing Drawers (Milton, Coastal Highway, Pleasant Valley, Camp Office)
+loottable=LootTableEndTable
+item=GEAR_PenBlue w=10
+item=GEAR_PenBlack w=10
+item=GEAR_PenRed w=5
+item=GEAR_PenGreen w=3
+item=GEAR_PenMulti w=1
+item=GEAR_PencilEraser w=12
+item=GEAR_Pencil w=12
+item=GEAR_EraserDual w=7
+item=GEAR_EraserSand w=5
+item=GEAR_Scissors w=7
+item=GEAR_PaperStack w=8
+
+loottable=LootTableEndTable_bedroom
+item=GEAR_PenBlue w=10
+item=GEAR_PenBlack w=9
+item=GEAR_PenRed w=4
+item=GEAR_PencilEraser w=11
+item=GEAR_Pencil w=10
+item=GEAR_EraserDual w=6
+item=GEAR_Scissors w=8
+
+loottable=LootTableDresser
+item=GEAR_Scissors w=10
+item=GEAR_PenBlue w=6
+item=GEAR_PenBlack w=6
+item=GEAR_PencilEraser w=7
+item=GEAR_Pencil w=7
+item=GEAR_EraserDual w=5
+
+loottable=LootTableGenericCabinet
+item=GEAR_Scissors w=9
+item=GEAR_PenBlue w=7
+item=GEAR_PenBlack w=7
+item=GEAR_PenRed w=4
+item=GEAR_PenGreen w=3
+item=GEAR_PencilEraser w=8
+item=GEAR_Pencil w=8
+item=GEAR_EraserDual w=6
+item=GEAR_EraserSand w=5
+item=GEAR_PaperStack w=8
+
+# Medical Kits & Bathroom Cabinets (Scissors for cutting bandages!)
+loottable=LootTableFirstAidKit
+item=GEAR_Scissors w=14
+
+loottable=LootTableMedicalSupplies
+item=GEAR_Scissors w=12
+
+loottable=LootTableBathroomCabinet
+item=GEAR_Scissors w=10
+
+# Lockers, Safes, Deposit Boxes, Workbenches, Tool Drawers, Backpacks & Vehicle Glove Boxes
+loottable=LootTableLocker
+item=GEAR_PenBlue w=7
+item=GEAR_PenBlack w=7
+item=GEAR_PenRed w=4
+item=GEAR_PenMulti w=1
+item=GEAR_PencilEraser w=8
+item=GEAR_EraserDual w=5
+item=GEAR_Scissors w=7
+
+loottable=LootTableLockerLocked
+item=GEAR_PenMulti w=4
+item=GEAR_Scissors w=10
+item=GEAR_PaperStack w=10
+
+loottable=LootTableSafe
+item=GEAR_PenMulti w=6
+item=GEAR_PenBlack w=8
+item=GEAR_PaperStack w=12
+
+loottable=LootTableSafeInterloper
+item=GEAR_PenMulti w=4
+item=GEAR_PencilEraser w=8
+item=GEAR_Scissors w=6
+item=GEAR_PaperStack w=10
+
+loottable=LootTableDepositBox
+item=GEAR_PenBlue w=8
+item=GEAR_PenBlack w=8
+item=GEAR_PenRed w=5
+item=GEAR_PenMulti w=2
+item=GEAR_PaperStack w=14
+
+loottable=LootTableWorkbench
+item=GEAR_Pencil w=14
+item=GEAR_PencilEraser w=12
+item=GEAR_EraserSand w=8
+item=GEAR_Scissors w=10
+
+loottable=LootTableToolChestDrawer
+item=GEAR_Pencil w=12
+item=GEAR_EraserSand w=7
+item=GEAR_Scissors w=9
+
+loottable=LootTableBackPack
+item=GEAR_PencilEraser w=10
+item=GEAR_Pencil w=10
+item=GEAR_PenBlue w=8
+item=GEAR_PenBlack w=8
+item=GEAR_EraserDual w=6
+item=GEAR_Scissors w=6
+
+loottable=LootTableBackPackCoastal
+item=GEAR_PencilEraser w=10
+item=GEAR_PenBlue w=9
+item=GEAR_Scissors w=8
+
+loottable=LootTableSuitcase
+item=GEAR_PenBlue w=8
+item=GEAR_PenBlack w=8
+item=GEAR_PenMulti w=2
+item=GEAR_Scissors w=9
+
+loottable=LootTablePlasticBox
+item=GEAR_Pencil w=8
+item=GEAR_PencilEraser w=8
+item=GEAR_EraserDual w=6
+item=GEAR_EraserSand w=6
+item=GEAR_Scissors w=8
+
+loottable=LootTableVehicleGloveBox
+item=GEAR_PenBlue w=10
+item=GEAR_PenBlack w=10
+item=GEAR_PenRed w=4
+item=GEAR_PencilEraser w=10
+item=GEAR_Pencil w=10

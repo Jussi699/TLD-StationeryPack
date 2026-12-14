@@ -1,0 +1,28 @@
+{
+  "Name": "Blueprint_SP_ScissorKnife",
+  "RequiredGear": [
+    {
+      "Item": "GEAR_ScissorBlade",
+      "Count": 2,
+      "Units": "Count"
+    },
+    {
+      "Item": "GEAR_Cloth",
+      "Count": 1,
+      "Units": "Count"
+    }
+  ],
+  "RequiredPowder": [],
+  "RequiredLiquid": [],
+  "RequiredTool": "",
+  "OptionalTools": [],
+  "CraftedResult": "GEAR_ScissorKnife",
+  "CraftedResultCount": 1,
+  "DurationMinutes": 60,
+  "CraftingAudio": "Play_CraftingMetalGeneral",
+  "RequiresLight": true,
+  "RequiredCraftingLocation": "Anywhere",
+  "AppliedSkill": "None",
+  "ImprovedSkill": "None",
+  "RequiresLitFire": false
+}
