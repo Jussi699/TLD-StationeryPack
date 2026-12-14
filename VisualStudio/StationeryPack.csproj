@@ -10,7 +10,7 @@
 		<RootNamespace>StationeryPack</RootNamespace>
 		<AssemblyName>StationeryPack</AssemblyName>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
-		<NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+		<NoWarn>$(NoWarn);NETSDK1138;CS1591</NoWarn>
 	</PropertyGroup>
 
 	<PropertyGroup>
