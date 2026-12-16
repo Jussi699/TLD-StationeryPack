@@ -1,0 +1,407 @@
+using System.Linq.Expressions;
+using StationeryPack.Core;
+using StationeryPack.UI;
+using GearNames = StationeryPack.Core.GearNames;
+
+namespace StationeryPack.Patches
+{
+    /// <summary>
+    /// Connects <c>GEAR_Notebook</c>, <c>GEAR_TornPage</c>, and <c>GEAR_Pen*</c> items to inventory
+    /// actions, dynamic page-count weights, enriched tooltips, and burned-page tracking.
+    /// </summary>
+    internal static class InventoryNotebookPatches
+    {
+        internal static bool IsRussianLanguage()
+        {
+            try
+            {
+                string? lang = Localization.Language;
+                return !string.IsNullOrEmpty(lang) &&
+                       lang.StartsWith("Rus", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return true;
+            }
+        }
+
+        internal static void ShowLocalizedHudMessage(string ruText, string enText)
+        {
+            try
+            {
+                HUDMessage.AddMessage(IsRussianLanguage() ? ruText : enText, false, true);
+            }
+            catch
+            {
+                // Ignore HUDMessage calls when HUD panel is not initialized yet
+            }
+        }
+
+        private static bool TryHandleStationeryUse(GearItem? gi)
+        {
+            if (gi == null || ModMain.Overlay == null)
+            {
+                return false;
+            }
+
+            string name = GearNames.Normalize(gi.name);
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+
+            if (GearNames.IsNotebook(name))
+            {
+                SaveGamePatches.SyncActiveSlotIfAvailable();
+                ModMain.Overlay.OpenNotebook(gi.m_InstanceID);
+                return true;
+            }
+
+            if (GearNames.IsTornPage(name))
+            {
+                SaveGamePatches.SyncActiveSlotIfAvailable();
+                ModMain.Overlay.OpenTornPage(gi.m_InstanceID);
+                return true;
+            }
+
+            if (GearNames.IsPen(name))
+            {
+                if (gi.GetNormalizedCondition() <= 0.001f)
+                {
+                    NotebookInventoryBridge.PlayGuiError();
+                    ShowLocalizedHudMessage("В этой ручке закончились чернила.", "This pen is out of ink.");
+                    return true;
+                }
+
+                int notebookId = NotebookInventoryBridge.FindFirstNotebookInstanceId();
+                if (notebookId != 0)
+                {
+                    SaveGamePatches.SyncActiveSlotIfAvailable();
+                    ModMain.Overlay.OpenNotebookWithTool(notebookId, gi.m_InstanceID);
+                    return true;
+                }
+
+                NotebookInventoryBridge.PlayGuiError();
+                ShowLocalizedHudMessage(
+                    "В инвентаре нет кожаного блокнота для записи.",
+                    "You need a survival notebook in your inventory to write.");
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Compiled zero-allocation delegate setting <c>GearItem.WeightKG</c> across both TLD 2.25 (<c>float</c>)
+        /// and TLD Unity 6 (<c>Il2CppTLD.IntBackedUnit.ItemWeight.FromKilograms(float)</c>).
+        /// </summary>
+        private static class GearWeightSetter
+        {
+            private static readonly Action<GearItem, float>? FastSetter = BuildFastSetter();
+
+            public static void TrySetWeightKg(GearItem item, float kilograms)
+            {
+                if (FastSetter == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    FastSetter(item, kilograms);
+                }
+                catch
+                {
+                    // Ignore transient IL2CPP setter failures
+                }
+            }
+
+            private static Action<GearItem, float>? BuildFastSetter()
+            {
+                try
+                {
+                    PropertyInfo? weightProp = typeof(GearItem).GetProperty(
+                        "WeightKG",
+                        BindingFlags.Public | BindingFlags.Instance);
+                    MethodInfo? setMethod = weightProp?.SetMethod;
+                    if (weightProp == null || setMethod == null)
+                    {
+                        return null;
+                    }
+
+                    Type propType = weightProp.PropertyType;
+                    ParameterExpression giParam = Expression.Parameter(typeof(GearItem), "gi");
+                    ParameterExpression kgParam = Expression.Parameter(typeof(float), "kg");
+
+                    if (propType == typeof(float))
+                    {
+                        return Expression.Lambda<Action<GearItem, float>>(
+                            Expression.Call(giParam, setMethod, kgParam),
+                            giParam,
+                            kgParam).Compile();
+                    }
+
+                    MethodInfo? fromKilograms = propType.GetMethod(
+                        "FromKilograms",
+                        BindingFlags.Public | BindingFlags.Static,
+                        binder: null,
+                        types: new[] { typeof(float) },
+                        modifiers: null);
+
+                    if (fromKilograms != null)
+                    {
+                        try
+                        {
+                            return Expression.Lambda<Action<GearItem, float>>(
+                                Expression.Call(giParam, setMethod, Expression.Call(fromKilograms, kgParam)),
+                                giParam,
+                                kgParam).Compile();
+                        }
+                        catch
+                        {
+                            // Reflection fallback if dynamic IL compilation of value-type interop is restricted
+                            return (gi, kg) =>
+                            {
+                                object? unitVal = fromKilograms.Invoke(null, new object[] { kg });
+                                if (unitVal != null)
+                                {
+                                    setMethod.Invoke(gi, new[] { unitVal });
+                                }
+                            };
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] Failed to initialize dynamic weight setter: {ex.Message}");
+                }
+
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Updates per-instance <c>GearItem.WeightKG</c> before weight queries without binding <c>__result</c>,
+        /// ensuring full binary compatibility with both <c>float</c> and <c>ItemWeight</c> return types.
+        /// </summary>
+        [HarmonyPatch]
+        internal static class GearItem_DynamicNotebookWeight_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                foreach (MethodInfo m in typeof(GearItem).GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (m.Name is "GetItemWeightKG" or "GetSingleItemWeightKG")
+                    {
+                        yield return m;
+                    }
+                }
+            }
+
+            public static void Prefix(GearItem __instance)
+            {
+                if (__instance == null || ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                if (GearNames.IsNotebook(__instance.name))
+                {
+                    float kg = ModMain.SaveMgr.GetNotebookWeightKgFast(__instance.m_InstanceID);
+                    GearWeightSetter.TrySetWeightKg(__instance, kg);
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(Panel_Inventory), nameof(Panel_Inventory.OnEquip))]
+        internal static class Panel_Inventory_OnEquip_Patch
+        {
+            private static readonly MethodInfo? GetSelectedGearItemLegacy =
+                AccessTools.Method(typeof(Panel_Inventory), "GetCurrentlySelectedGearItem", Type.EmptyTypes);
+
+            private static readonly MethodInfo? GetSelectedDataItemModern =
+                AccessTools.Method(typeof(Panel_Inventory), "GetCurrentlySelectedItem", Type.EmptyTypes);
+
+            private static readonly PropertyInfo? DataItemGearProp =
+                GetSelectedDataItemModern?.ReturnType.GetProperty("m_GearItem", BindingFlags.Public | BindingFlags.Instance);
+
+            private static GearItem? ResolveSelectedInventoryItem(Panel_Inventory panel)
+            {
+                if (GetSelectedGearItemLegacy != null)
+                {
+                    return GetSelectedGearItemLegacy.Invoke(panel, null) as GearItem;
+                }
+
+                if (GetSelectedDataItemModern != null && DataItemGearProp != null)
+                {
+                    object? dataItem = GetSelectedDataItemModern.Invoke(panel, null);
+                    if (dataItem != null)
+                    {
+                        return DataItemGearProp.GetValue(dataItem) as GearItem;
+                    }
+                }
+
+                return null;
+            }
+
+            [HarmonyPriority(Priority.High)]
+            public static bool Prefix(Panel_Inventory __instance)
+            {
+                if (__instance == null)
+                {
+                    return true;
+                }
+
+                try
+                {
+                    GearItem? selected = ResolveSelectedInventoryItem(__instance);
+                    if (TryHandleStationeryUse(selected))
+                    {
+                        return false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] Panel_Inventory.OnEquip hook error: {ex.Message}");
+                }
+
+                return true;
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class PlayerManager_UseInventoryItem_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                foreach (MethodInfo m in typeof(PlayerManager).GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (m.Name == nameof(PlayerManager.UseInventoryItem))
+                    {
+                        ParameterInfo[] ps = m.GetParameters();
+                        if (ps.Length >= 1 && ps[0].ParameterType == typeof(GearItem))
+                        {
+                            yield return m;
+                        }
+                    }
+                }
+            }
+
+            [HarmonyPriority(Priority.High)]
+            public static bool Prefix(GearItem gi, ref bool __result)
+            {
+                try
+                {
+                    if (TryHandleStationeryUse(gi))
+                    {
+                        __result = true;
+                        return false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] UseInventoryItem hook error: {ex.Message}");
+                }
+
+                return true;
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class ItemDescriptionPage_BuildItemDescription_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                MethodInfo? m = AccessTools.Method(
+                    typeof(ItemDescriptionPage),
+                    "BuildItemDescription",
+                    new[] { typeof(GearItem) });
+                if (m != null)
+                {
+                    yield return m;
+                }
+            }
+
+            public static void Postfix(GearItem gi, ref string __result)
+            {
+                if (gi == null || ModMain.SaveMgr == null || __result == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    bool ru = IsRussianLanguage();
+                    if (GearNames.IsNotebook(gi.name))
+                    {
+                        int pages = ModMain.SaveMgr.GetNotebookPageCountFast(gi.m_InstanceID);
+                        string preview = ModMain.SaveMgr.GetItemPreviewFast(gi.m_InstanceID, isNotebook: true);
+
+                        string pagesLine = ru
+                            ? $"\n\nСтраниц: {pages} / {NotebookDocument.MaxPageCount}"
+                            : $"\n\nPages: {pages} / {NotebookDocument.MaxPageCount}";
+                        __result += pagesLine;
+
+                        if (!string.IsNullOrWhiteSpace(preview))
+                        {
+                            __result += ru
+                                ? $"\nЗаметка: «{preview}»"
+                                : $"\nNote: \"{preview}\"";
+                        }
+                    }
+                    else if (GearNames.IsTornPage(gi.name))
+                    {
+                        string preview = ModMain.SaveMgr.GetItemPreviewFast(gi.m_InstanceID, isNotebook: false);
+                        if (!string.IsNullOrWhiteSpace(preview))
+                        {
+                            __result += ru
+                                ? $"\n\nЗапись: «{preview}»"
+                                : $"\n\nWritten: \"{preview}\"";
+                        }
+                    }
+                }
+                catch
+                {
+                    // Never break item description rendering on transient errors
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(Inventory), nameof(Inventory.DestroyGear), new[] { typeof(GearItem) })]
+        internal static class Inventory_DestroyGearItem_Patch
+        {
+            public static void Prefix(GearItem gi)
+            {
+                if (gi != null && GearNames.IsTornPage(gi.name))
+                {
+                    ModMain.SaveMgr?.MarkTornPageDestroyed(gi.m_InstanceID);
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(Inventory), nameof(Inventory.DestroyGear), new[] { typeof(GameObject) })]
+        internal static class Inventory_DestroyGearObject_Patch
+        {
+            public static void Prefix(GameObject go)
+            {
+                if (go == null || ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    GearItem? gi = go.GetComponent<GearItem>();
+                    if (gi != null && GearNames.IsTornPage(gi.name))
+                    {
+                        ModMain.SaveMgr.MarkTornPageDestroyed(gi.m_InstanceID);
+                    }
+                }
+                catch
+                {
+                    // Ignore already-destroyed GameObject state
+                }
+            }
+        }
+    }
+}

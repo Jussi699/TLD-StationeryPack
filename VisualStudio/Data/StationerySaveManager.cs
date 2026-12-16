@@ -68,6 +68,31 @@ namespace StationeryPack.Data
         }
 
         /// <summary>
+        /// Ensures an active save slot is bound right before saving: if the player created notes during
+        /// an unsaved new-game session before TLD assigned or flushed the slot name, re-homes the dirty
+        /// state to <paramref name="saveSlotName"/> without discarding in-memory edits.
+        /// </summary>
+        public void EnsureActiveSlotForSave(string? saveSlotName)
+        {
+            string normalized = SanitizeSlotName(saveSlotName);
+            if (string.Equals(normalized, FallbackSlotName, StringComparison.Ordinal) ||
+                string.Equals(_activeSlot, normalized, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (string.Equals(_activeSlot, FallbackSlotName, StringComparison.Ordinal) &&
+                (_notebooksByInstance.Count > 0 || _tornPagesByInstance.Count > 0 || _spawnedScenes.Count > 0))
+            {
+                _activeSlot = normalized;
+                _indexDirty = true;
+                return;
+            }
+
+            SwitchSaveSlot(normalized);
+        }
+
+        /// <summary>
         /// Discards uncommitted in-memory edits (e.g. when player dies or reloads a save without saving)
         /// and reloads <c>index.json</c> from disk.
         /// </summary>

@@ -70,6 +70,20 @@ namespace StationeryPack.UI
             ActivateOverlayCommon();
         }
 
+        public void OpenNotebookWithTool(int notebookInstanceId, int preferredToolInstanceId)
+        {
+            _selectedWritingToolInstanceId = preferredToolInstanceId;
+            _activeTool = NotebookEditTool.WriteText;
+            OpenNotebook(notebookInstanceId);
+
+            InventoryToolItem selected = GetSelectedWritingTool();
+            if (!string.IsNullOrEmpty(selected.GearName) &&
+                GearNames.TryGetDefaultInkColor(selected.GearName, out InkColor col))
+            {
+                _activeInkColor = col;
+            }
+        }
+
         public void OpenTornPage(int gearInstanceId)
         {
             if (_isOpen)

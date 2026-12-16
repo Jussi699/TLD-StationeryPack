@@ -1,0 +1,192 @@
+namespace StationeryPack.Patches
+{
+    /// <summary>
+    /// Synchronizes <see cref="Data.StationerySaveManager"/> lifecycle with TLD save-slot selection,
+    /// reload/restore rollback, atomic save commits, and slot deletion.
+    /// </summary>
+    internal static class SaveGamePatches
+    {
+        internal static void SyncActiveSlotIfAvailable()
+        {
+            if (ModMain.SaveMgr == null)
+            {
+                return;
+            }
+
+            try
+            {
+                string? current = SaveGameSystem.m_CurrentSaveName;
+                if (!string.IsNullOrWhiteSpace(current))
+                {
+                    ModMain.SaveMgr.EnsureActiveSlotForSave(current);
+                }
+            }
+            catch
+            {
+                // Ignore before SaveGameSystem static initialization
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class SaveGameSystem_SetCurrentSaveInfo_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                foreach (MethodInfo m in typeof(SaveGameSystem).GetMethods(BindingFlags.Public | BindingFlags.Static))
+                {
+                    if (m.Name == nameof(SaveGameSystem.SetCurrentSaveInfo))
+                    {
+                        yield return m;
+                    }
+                }
+            }
+
+            public static void Postfix()
+            {
+                try
+                {
+                    string? current = SaveGameSystem.m_CurrentSaveName;
+                    if (!string.IsNullOrWhiteSpace(current))
+                    {
+                        ModMain.SaveMgr?.SwitchSaveSlot(current);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] SetCurrentSaveInfo hook error: {ex.Message}");
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(SaveGameSystem), nameof(SaveGameSystem.GenerateNewSaveName))]
+        internal static class SaveGameSystem_GenerateNewSaveName_Patch
+        {
+            public static void Postfix() => SyncActiveSlotIfAvailable();
+        }
+
+        [HarmonyPatch]
+        internal static class SaveGameSystem_RestoreSlot_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                MethodBase?[] candidates =
+                {
+                    AccessTools.Method(typeof(SaveGameSystem), "RestoreGlobalData", new[] { typeof(string) }),
+                    AccessTools.Method(typeof(SaveGameSystem), nameof(SaveGameSystem.RestoreGame), new[] { typeof(string) }),
+                    AccessTools.Method(typeof(SaveGameSystem), "ConfigureRestoreFromSlot", new[] { typeof(string) })
+                };
+
+                foreach (MethodBase? method in candidates)
+                {
+                    if (method != null)
+                    {
+                        yield return method;
+                    }
+                }
+            }
+
+            public static void Prefix(string __0)
+            {
+                if (string.IsNullOrWhiteSpace(__0) || ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    if (ModMain.Overlay is { IsOpen: true })
+                    {
+                        ModMain.Overlay.Close();
+                    }
+
+                    // Discard uncommitted session edits and reload committed index.json from disk
+                    ModMain.SaveMgr.SwitchSaveSlot(__0);
+                    ModMain.SaveMgr.ReloadActiveSlotFromDisk();
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] RestoreSlot hook error: {ex.Message}");
+                }
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class SaveGameSystem_SaveGame_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                foreach (MethodInfo m in typeof(SaveGameSystem).GetMethods(BindingFlags.Public | BindingFlags.Static))
+                {
+                    if (m.Name == nameof(SaveGameSystem.SaveGame))
+                    {
+                        ParameterInfo[] ps = m.GetParameters();
+                        if (ps.Length >= 1 && ps[0].ParameterType == typeof(string))
+                        {
+                            yield return m;
+                        }
+                    }
+                }
+            }
+
+            public static void Postfix(string __0)
+            {
+                if (ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(__0))
+                    {
+                        ModMain.SaveMgr.EnsureActiveSlotForSave(__0);
+                    }
+
+                    ModMain.SaveMgr.CommitActiveSlot();
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Error($"[{BuildInfo.Name}] SaveGame commit hook error: {ex.Message}");
+                }
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class SaveGameSystem_DeleteSlot_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                MethodBase?[] candidates =
+                {
+                    AccessTools.Method(typeof(SaveGameSystem), nameof(SaveGameSystem.DeleteSaveFiles), new[] { typeof(string) }),
+                    AccessTools.Method(typeof(SaveGameSlots), nameof(SaveGameSlots.DeleteSlot), new[] { typeof(string) })
+                };
+
+                foreach (MethodBase? method in candidates)
+                {
+                    if (method != null)
+                    {
+                        yield return method;
+                    }
+                }
+            }
+
+            public static void Postfix(string __0)
+            {
+                if (string.IsNullOrWhiteSpace(__0) || ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    ModMain.SaveMgr.DeleteSaveSlotData(__0);
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] DeleteSlot hook error: {ex.Message}");
+                }
+            }
+        }
+    }
+}
