@@ -1,3 +1,4 @@
+using StationeryPack.Core;
 using StationeryPack.Data;
 using StationeryPack.Patches;
 using StationeryPack.UI;
@@ -60,6 +61,12 @@ namespace StationeryPack
         public override void OnGUI()
         {
             Overlay?.OnGUI();
+        }
+
+        /// <inheritdoc/>
+        public override void OnSceneWasInitialized(int buildIndex, string sceneName)
+        {
+            TabletopSpawnHelper.TrySpawnInScene(sceneName, SaveMgr);
         }
 
         /// <inheritdoc/>
