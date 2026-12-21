@@ -118,7 +118,8 @@ namespace StationeryPack.Core
                 {
                     hasPaper = true;
                 }
-                else if (GearNames.EqualsGear(y, GearNames.VanillaCloth))
+                else if (GearNames.EqualsGear(y, GearNames.VanillaCloth) ||
+                         GearNames.EqualsGear(y, GearNames.VanillaHeavyBandage))
                 {
                     hasCloth = true;
                 }
@@ -138,6 +139,49 @@ namespace StationeryPack.Core
             }
 
             return ScissorsMaterialKind.Unsupported;
+        }
+
+        /// <summary>
+        /// Evaluates whether harvesting an inventory item (such as <c>GEAR_Cloth</c> into
+        /// <c>GEAR_HeavyBandage</c> inside <c>Panel_Inventory_Examine</c>) grants extra bonus
+        /// bandages when usable scissors are carried.
+        /// </summary>
+        public static bool TryEvaluateClothBandageHarvestBonus(
+            string? targetGearName,
+            IReadOnlyList<string> yieldGearNames,
+            int baseBandageYieldCount,
+            ScissorsBandageMode bandageMode,
+            out int extraBandageCount)
+        {
+            extraBandageCount = 0;
+            if (!GearNames.EqualsGear(targetGearName, GearNames.VanillaCloth) ||
+                yieldGearNames == null ||
+                yieldGearNames.Count == 0)
+            {
+                return false;
+            }
+
+            bool yieldsBandages = false;
+            for (int i = 0; i < yieldGearNames.Count; i++)
+            {
+                if (GearNames.EqualsGear(yieldGearNames[i], GearNames.VanillaHeavyBandage))
+                {
+                    yieldsBandages = true;
+                    break;
+                }
+            }
+
+            if (!yieldsBandages)
+            {
+                return false;
+            }
+
+            if (bandageMode == ScissorsBandageMode.ThreeBandagesAndFast && baseBandageYieldCount == 2)
+            {
+                extraBandageCount = 1;
+            }
+
+            return true;
         }
 
         /// <summary>
