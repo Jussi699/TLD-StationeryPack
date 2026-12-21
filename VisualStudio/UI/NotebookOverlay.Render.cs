@@ -10,8 +10,10 @@ namespace StationeryPack.UI
         private Texture2D? _leatherTex;
         private Texture2D? _spineTex;
         private Texture2D? _paperTex;
-        private Texture2D? _tornStubTex;
+        private Texture2D? _eraserRingTex;
         private Texture2D? _toolbarBgTex;
+        private Texture2D? _progressTrackTex;
+        private Texture2D? _progressFillTex;
         private Texture2D? _btnNormalTex;
         private Texture2D? _btnActiveTex;
         private Texture2D? _btnDangerTex;
@@ -22,6 +24,7 @@ namespace StationeryPack.UI
         private GUIStyle? _btnActiveStyle;
         private GUIStyle? _btnDangerStyle;
         private GUIStyle? _pageInfoStyle;
+        private GUIStyle? _progressLabelStyle;
         private bool _stylesValid;
 
         public void OnGUI()
@@ -40,7 +43,14 @@ namespace StationeryPack.UI
                 if (ev.keyCode == KeyCode.Escape)
                 {
                     ev.Use();
-                    Close();
+                    if (_isTearingPage)
+                    {
+                        CancelTearPageProgress();
+                    }
+                    else
+                    {
+                        Close();
+                    }
                     return;
                 }
             }
@@ -49,25 +59,122 @@ namespace StationeryPack.UI
             float sh = Screen.height;
             GUI.DrawTexture(new Rect(0f, 0f, sw, sh), _backdropTex);
 
-            float outerW = Mathf.Clamp(sw * 0.56f, 680f, 960f);
-            float outerH = Mathf.Clamp(sh * 0.84f, 560f, 880f);
+            float outerW = Mathf.Clamp(sw * 0.58f, 740f, 980f);
+            float outerH = Mathf.Clamp(sh * 0.86f, 590f, 900f);
             Rect outerRect = new((sw - outerW) * 0.5f, (sh - outerH) * 0.5f, outerW, outerH);
 
-            // Top & bottom toolbar bars + central leather/paper surface
-            Rect topBarRect = new(outerRect.x, outerRect.y, outerRect.width, 76f);
-            Rect bottomBarRect = new(outerRect.x, outerRect.yMax - 48f, outerRect.width, 48f);
+            int toolRows = MeasureToolRowCount(outerRect.width - 28f);
+            float topBarH = toolRows > 1 ? 110f : 78f;
+            const float statusBarH = 28f;
+            const float bottomBarH = 48f;
+
+            Rect topBarRect = new(outerRect.x, outerRect.y, outerRect.width, topBarH);
+            Rect statusFooterRect = new(outerRect.x, outerRect.yMax - statusBarH, outerRect.width, statusBarH);
+            Rect bottomBarRect = new(outerRect.x, statusFooterRect.y - bottomBarH - 4f, outerRect.width, bottomBarH);
             Rect bodyRect = new(outerRect.x, topBarRect.yMax + 6f, outerRect.width, bottomBarRect.y - topBarRect.yMax - 12f);
+
+            bool prevEnabled = GUI.enabled;
+            if (_isTearingPage)
+            {
+                GUI.enabled = false;
+            }
 
             RenderTopToolbar(topBarRect);
             RenderPaperBody(bodyRect);
             RenderBottomBar(bottomBarRect);
 
-            if (!string.IsNullOrEmpty(_statusMessage) && Time.realtimeSinceStartup < _statusExpireTime)
+            GUI.enabled = prevEnabled;
+
+            RenderStatusFooter(statusFooterRect);
+
+            if (_isTearingPage)
             {
-                Rect toastRect = new(outerRect.x + 16f, bottomBarRect.y - 30f, outerRect.width - 32f, 24f);
-                GUI.Label(toastRect, _statusMessage, _statusStyle);
+                RenderTearProgressModal(bodyRect);
             }
         }
+
+        private int MeasureToolRowCount(float availableWidth)
+        {
+            if (_activeTool == NotebookEditTool.Erase)
+            {
+                if (Settings.Settings.Instance.stationeryMode == StationeryMode.Simplified)
+                {
+                    return 1;
+                }
+
+                var erasers = _inventoryTools.Where(static t => t.IsUsable && GearNames.IsAnyEraserTool(t.GearName)).ToList();
+                return CountWrappedRows(erasers.Select(BuildEraserButtonLabel), availableWidth);
+            }
+
+            var writers = _inventoryTools.Where(static t => t.IsUsable && GearNames.IsWritingInstrument(t.GearName)).ToList();
+            if (writers.Count == 0)
+            {
+                return 1;
+            }
+
+            var labels = writers.Select(BuildWriterButtonLabel).ToList();
+            InventoryToolItem activeWriter = GetSelectedWritingTool();
+            if (GearNames.IsMulticolorPen(activeWriter.GearName))
+            {
+                foreach (InkColor col in WritingToolResolver.GetSupportedInkColors(activeWriter.GearName))
+                {
+                    labels.Add(GetShortInkLabel(col));
+                }
+            }
+
+            return CountWrappedRows(labels, availableWidth);
+        }
+
+        private int CountWrappedRows(IEnumerable<string> labels, float availableWidth)
+        {
+            float x = 0f;
+            int rows = 1;
+            foreach (string label in labels)
+            {
+                float w = MeasureButtonWidth(label);
+                if (x > 0f && x + w > availableWidth)
+                {
+                    rows++;
+                    x = 0f;
+                    if (rows >= 2)
+                    {
+                        return 2;
+                    }
+                }
+                x += w + 6f;
+            }
+            return rows;
+        }
+
+        private float MeasureButtonWidth(string label, float minWidth = 54f)
+        {
+            if (_btnStyle == null)
+            {
+                return Mathf.Max(minWidth, label.Length * 8.5f + 18f);
+            }
+
+            Vector2 size = _btnStyle.CalcSize(new GUIContent(label));
+            return Mathf.Max(minWidth, Mathf.Ceil(size.x) + 14f);
+        }
+
+        private static string BuildWriterButtonLabel(InventoryToolItem tool) =>
+            $"{NotebookInventoryBridge.GetFriendlyToolLabel(tool.GearName)} ({Mathf.CeilToInt(tool.ConditionPercent)}%)";
+
+        private static string BuildEraserButtonLabel(InventoryToolItem tool)
+        {
+            string suffix = GearNames.IsAbrasiveSandEraser(tool.GearName) ? " [ручка]" : string.Empty;
+            return $"{NotebookInventoryBridge.GetFriendlyToolLabel(tool.GearName)}{suffix} ({Mathf.CeilToInt(tool.ConditionPercent)}%)";
+        }
+
+        private static string GetShortInkLabel(InkColor col) => col switch
+        {
+            InkColor.Graphite => "Графит",
+            InkColor.Black => "Чёрн.",
+            InkColor.Blue => "Син.",
+            InkColor.Red => "Красн.",
+            InkColor.Green => "Зел.",
+            _ => col.ToString()
+        };
 
         private void RenderTopToolbar(Rect rect)
         {
@@ -86,30 +193,32 @@ namespace StationeryPack.UI
             DrawModeTab(new Rect(mx + (modeBtnW + 4f) * 2f, rect.y + 6f, modeBtnW, 26f), "Зачеркнуть", NotebookEditTool.StrikeThrough);
             DrawModeTab(new Rect(mx + (modeBtnW + 4f) * 3f, rect.y + 6f, modeBtnW, 26f), "Ластик", NotebookEditTool.Erase);
 
-            // Second row: active writing instrument / 4-color pen switcher / eraser selector
             float row2Y = rect.y + 40f;
-            float curX = rect.x + 14f;
+            float startX = rect.x + 14f;
+            float maxX = rect.xMax - 14f;
 
             if (_activeTool == NotebookEditTool.Erase)
             {
-                RenderEraserSelectorRow(curX, row2Y, rect.xMax - 14f);
+                RenderEraserSelectorRow(startX, row2Y, maxX, rect.yMax - 6f);
             }
             else
             {
-                RenderWritingToolRow(curX, row2Y, rect.xMax - 14f);
+                RenderWritingToolRow(startX, row2Y, maxX, rect.yMax - 6f);
             }
         }
 
-        private void RenderWritingToolRow(float startX, float y, float maxX)
+        private void RenderWritingToolRow(float startX, float startY, float maxX, float maxY)
         {
             var writers = _inventoryTools.Where(static t => t.IsUsable && GearNames.IsWritingInstrument(t.GearName)).ToList();
             float x = startX;
+            float y = startY;
 
             if (writers.Count == 0)
             {
                 if (Settings.Settings.Instance.stationeryMode == StationeryMode.Simplified)
                 {
-                    DrawColorChoices(x, y, new[] { InkColor.Graphite, InkColor.Black, InkColor.Blue, InkColor.Red, InkColor.Green });
+                    DrawColorChoicesWrapped(ref x, ref y, startX, maxX, maxY,
+                        new[] { InkColor.Graphite, InkColor.Black, InkColor.Blue, InkColor.Red, InkColor.Green });
                 }
                 else
                 {
@@ -120,11 +229,16 @@ namespace StationeryPack.UI
 
             foreach (InventoryToolItem tool in writers)
             {
-                string label = $"{NotebookInventoryBridge.GetFriendlyToolLabel(tool.GearName)} ({Mathf.CeilToInt(tool.ConditionPercent)}%)";
-                float w = Mathf.Min(156f, Mathf.Max(105f, label.Length * 7.8f));
-                if (x + w > maxX - 180f && writers.Count > 3)
+                string label = BuildWriterButtonLabel(tool);
+                float w = MeasureButtonWidth(label, 84f);
+                if (x > startX && x + w > maxX)
                 {
-                    w = 118f;
+                    x = startX;
+                    y += 32f;
+                    if (y + 28f > maxY)
+                    {
+                        break;
+                    }
                 }
 
                 bool selected = tool.InstanceId == _selectedWritingToolInstanceId;
@@ -139,69 +253,84 @@ namespace StationeryPack.UI
                     NotebookInventoryBridge.PlayGuiClick();
                 }
 
-                x += w + 5f;
-                if (x > maxX - 175f)
-                {
-                    break;
-                }
+                x += w + 6f;
             }
 
             InventoryToolItem activeWriter = GetSelectedWritingTool();
             if (GearNames.IsMulticolorPen(activeWriter.GearName))
             {
+                x += 6f;
                 IReadOnlyList<InkColor> multiCols = WritingToolResolver.GetSupportedInkColors(activeWriter.GearName);
-                DrawColorChoices(Mathf.Max(x + 8f, maxX - 240f), y, multiCols);
+                DrawColorChoicesWrapped(ref x, ref y, startX, maxX, maxY, multiCols);
             }
         }
 
-        private void DrawColorChoices(float x, float y, IReadOnlyList<InkColor> colors)
+        private void DrawColorChoicesWrapped(
+            ref float x,
+            ref float y,
+            float startX,
+            float maxX,
+            float maxY,
+            IReadOnlyList<InkColor> colors)
         {
             foreach (InkColor col in colors)
             {
-                string name = col switch
+                string name = GetShortInkLabel(col);
+                float w = MeasureButtonWidth(name, 56f);
+                if (x > startX && x + w > maxX)
                 {
-                    InkColor.Graphite => "Графит",
-                    InkColor.Black => "Чёрн.",
-                    InkColor.Blue => "Син.",
-                    InkColor.Red => "Красн.",
-                    InkColor.Green => "Зел.",
-                    _ => col.ToString()
-                };
+                    x = startX;
+                    y += 32f;
+                    if (y + 28f > maxY)
+                    {
+                        break;
+                    }
+                }
 
                 bool active = _activeInkColor == col;
-                if (GUI.Button(new Rect(x, y, 54f, 28f), name, active ? _btnActiveStyle : _btnStyle))
+                if (GUI.Button(new Rect(x, y, w, 28f), name, active ? _btnActiveStyle : _btnStyle))
                 {
                     _activeInkColor = col;
                     NotebookInventoryBridge.PlayGuiClick();
                 }
-                x += 58f;
+                x += w + 5f;
             }
         }
 
-        private void RenderEraserSelectorRow(float startX, float y, float maxX)
+        private void RenderEraserSelectorRow(float startX, float startY, float maxX, float maxY)
         {
             if (Settings.Settings.Instance.stationeryMode == StationeryMode.Simplified)
             {
                 string modeNote = Settings.Settings.Instance.allowErasingPenInSimplified
-                    ? "Упрощённый режим: ластик стирает карандаш и ручку без предмета"
-                    : "Упрощённый режим: ластик стирает карандаш без предмета (ручка не стирается)";
-                GUI.Label(new Rect(startX, y + 3f, maxX - startX, 24f), modeNote, _pageInfoStyle);
+                    ? "Упрощённый режим: ластик стирает карандаш и ручку без предмета (колёсико — размер)"
+                    : "Упрощённый режим: ластик стирает карандаш без предмета (колёсико — размер)";
+                GUI.Label(new Rect(startX, startY + 3f, maxX - startX, 24f), modeNote, _pageInfoStyle);
                 return;
             }
 
             var erasers = _inventoryTools.Where(static t => t.IsUsable && GearNames.IsAnyEraserTool(t.GearName)).ToList();
             if (erasers.Count == 0)
             {
-                GUI.Label(new Rect(startX, y + 3f, maxX - startX, 24f), "Нет ластика или карандаша с ластиком в инвентаре", _pageInfoStyle);
+                GUI.Label(new Rect(startX, startY + 3f, maxX - startX, 24f), "Нет ластика или карандаша с ластиком в инвентаре", _pageInfoStyle);
                 return;
             }
 
             float x = startX;
+            float y = startY;
             foreach (InventoryToolItem er in erasers)
             {
-                string suffix = GearNames.IsAbrasiveSandEraser(er.GearName) ? " [стирает ручку]" : "";
-                string label = $"{NotebookInventoryBridge.GetFriendlyToolLabel(er.GearName)}{suffix} ({Mathf.CeilToInt(er.ConditionPercent)}%)";
-                float w = Mathf.Clamp(label.Length * 7.6f, 130f, 245f);
+                string label = BuildEraserButtonLabel(er);
+                float w = MeasureButtonWidth(label, 110f);
+                if (x > startX && x + w > maxX)
+                {
+                    x = startX;
+                    y += 32f;
+                    if (y + 28f > maxY)
+                    {
+                        break;
+                    }
+                }
+
                 bool active = er.InstanceId == _selectedEraserInstanceId;
                 if (GUI.Button(new Rect(x, y, w, 28f), label, active ? _btnActiveStyle : _btnStyle))
                 {
@@ -209,10 +338,6 @@ namespace StationeryPack.UI
                     NotebookInventoryBridge.PlayGuiClick();
                 }
                 x += w + 6f;
-                if (x > maxX - 120f)
-                {
-                    break;
-                }
             }
         }
 
@@ -222,14 +347,12 @@ namespace StationeryPack.UI
 
             if (_isTornPageMode)
             {
-                // Single torn sheet without leather cover, showing ragged left spine edge
-                pageRect = new Rect(bodyRect.x + 28f, bodyRect.y + 8f, bodyRect.width - 56f, bodyRect.height - 16f);
+                pageRect = new Rect(bodyRect.x + 24f, bodyRect.y + 8f, bodyRect.width - 48f, bodyRect.height - 16f);
                 GUI.DrawTexture(pageRect, _paperTex);
-                GUI.DrawTexture(new Rect(pageRect.x - 10f, pageRect.y, 14f, pageRect.height), _tornStubTex);
             }
             else
             {
-                // Stitched cured-leather cover + dark binding spine + torn-page ragged stubs
+                // Stitched cured-leather cover + dark binding spine + crisp ruled page
                 GUI.DrawTexture(bodyRect, _leatherTex);
                 Rect spineRect = new(bodyRect.x + 14f, bodyRect.y + 10f, 22f, bodyRect.height - 20f);
                 GUI.DrawTexture(spineRect, _spineTex);
@@ -238,14 +361,6 @@ namespace StationeryPack.UI
                 if (_activeNotebook is { HasPages: true })
                 {
                     GUI.DrawTexture(pageRect, _paperTex);
-
-                    // Render visual ragged stubs along the left binding where prior pages were ripped out!
-                    foreach (float offset in _activeNotebook.TornSpineStubOffsets)
-                    {
-                        float stubH = Mathf.Min(76f, pageRect.height * 0.16f);
-                        float sy = Mathf.Clamp(pageRect.y + offset * pageRect.height - stubH * 0.5f, pageRect.y + 4f, pageRect.yMax - stubH - 4f);
-                        GUI.DrawTexture(new Rect(spineRect.xMax - 2f, sy, 12f, stubH), _tornStubTex);
-                    }
                 }
                 else
                 {
@@ -264,57 +379,107 @@ namespace StationeryPack.UI
         {
             GUI.DrawTexture(rect, _toolbarBgTex);
 
+            float closeW = MeasureButtonWidth("Закрыть [Esc]", 104f);
+            float rightX = rect.xMax - 12f - closeW;
+            if (GUI.Button(new Rect(rightX, rect.y + 9f, closeW, 30f), "Закрыть [Esc]", _btnStyle))
+            {
+                Close();
+            }
+
             if (!_isTornPageMode && _activeNotebook != null)
             {
+                bool prevEnabled = GUI.enabled;
                 bool canPrev = _activeNotebook.CurrentPageIndex > 0;
                 bool canNext = _activeNotebook.CurrentPageIndex + 1 < _activeNotebook.PageCount;
 
-                GUI.enabled = canPrev;
-                if (GUI.Button(new Rect(rect.x + 12f, rect.y + 9f, 82f, 30f), "◀ Пред.", _btnStyle))
+                float prevW = MeasureButtonWidth("◀ Пред.", 80f);
+                float nextW = MeasureButtonWidth("След. ▶", 80f);
+
+                GUI.enabled = prevEnabled && canPrev;
+                if (GUI.Button(new Rect(rect.x + 12f, rect.y + 9f, prevW, 30f), "◀ Пред.", _btnStyle))
                 {
                     TurnPage(-1);
                 }
 
-                GUI.enabled = canNext;
-                if (GUI.Button(new Rect(rect.x + 100f, rect.y + 9f, 82f, 30f), "След. ▶", _btnStyle))
+                GUI.enabled = prevEnabled && canNext;
+                if (GUI.Button(new Rect(rect.x + 18f + prevW, rect.y + 9f, nextW, 30f), "След. ▶", _btnStyle))
                 {
                     TurnPage(1);
                 }
-                GUI.enabled = true;
 
-                string pageText = _activeNotebook.HasPages
-                    ? $"Стр. {_activeNotebook.CurrentPageIndex + 1} / {_activeNotebook.PageCount}  ({ _activeNotebook.CalculateWeightKg():0.00} кг)"
-                    : $"0 / {NotebookDocument.MaxPageCount} стр.  ({_activeNotebook.CalculateWeightKg():0.00} кг)";
-                GUI.Label(new Rect(rect.x + 190f, rect.y + 12f, 215f, 24f), pageText, _pageInfoStyle);
+                bool confirmingTear = Time.realtimeSinceStartup <= _tearConfirmDeadline;
+                string tearLabel = confirmingTear ? "Точно вырвать?" : "Вырвать лист";
+                float tearW = MeasureButtonWidth(tearLabel, 118f);
+                rightX -= tearW + 8f;
+
+                GUI.enabled = prevEnabled && _activeNotebook.HasPages;
+                if (GUI.Button(new Rect(rightX, rect.y + 9f, tearW, 30f), tearLabel, confirmingTear ? _btnDangerStyle : _btnStyle))
+                {
+                    HandleTearPageClicked();
+                }
 
                 bool canSew = _activeNotebook.CanAddPaperStack(out int toAdd) && _hasPaperStackInInv && _hasSewingKitInInv;
-                GUI.enabled = _activeNotebook.PageCount < NotebookDocument.MaxPageCount;
                 string sewLabel = _activeNotebook.PageCount >= NotebookDocument.MaxPageCount
                     ? "Макс. 60 стр."
                     : $"+{Math.Max(1, toAdd)} стр. (Шитьё)";
-                if (GUI.Button(new Rect(rect.xMax - 376f, rect.y + 9f, 128f, 30f), sewLabel, canSew ? _btnActiveStyle : _btnStyle))
+                float sewW = MeasureButtonWidth(sewLabel, 124f);
+                rightX -= sewW + 8f;
+
+                GUI.enabled = prevEnabled && _activeNotebook.PageCount < NotebookDocument.MaxPageCount;
+                if (GUI.Button(new Rect(rightX, rect.y + 9f, sewW, 30f), sewLabel, canSew ? _btnActiveStyle : _btnStyle))
                 {
                     HandleAddPaperStackClicked();
                 }
 
-                GUI.enabled = _activeNotebook.HasPages;
-                bool confirmingTear = Time.realtimeSinceStartup <= _tearConfirmDeadline;
-                string tearLabel = confirmingTear ? "Точно вырвать?" : "Вырвать лист";
-                if (GUI.Button(new Rect(rect.xMax - 242f, rect.y + 9f, 126f, 30f), tearLabel, confirmingTear ? _btnDangerStyle : _btnStyle))
-                {
-                    HandleTearPageClicked();
-                }
-                GUI.enabled = true;
+                GUI.enabled = prevEnabled;
+
+                float infoX = rect.x + 26f + prevW + nextW;
+                float infoW = Mathf.Max(80f, rightX - infoX - 8f);
+                string pageText = _activeNotebook.HasPages
+                    ? $"Стр. {_activeNotebook.CurrentPageIndex + 1} / {_activeNotebook.PageCount}  ({_activeNotebook.CalculateWeightKg():0.00} кг)"
+                    : $"0 / {NotebookDocument.MaxPageCount} стр.  ({_activeNotebook.CalculateWeightKg():0.00} кг)";
+                GUI.Label(new Rect(infoX, rect.y + 12f, infoW, 24f), pageText, _pageInfoStyle);
             }
             else
             {
-                GUI.Label(new Rect(rect.x + 16f, rect.y + 12f, 360f, 24f), "Отдельный лист (можно дописать, выложить или сжечь)", _pageInfoStyle);
+                float infoW = Mathf.Max(120f, rightX - (rect.x + 24f));
+                GUI.Label(new Rect(rect.x + 16f, rect.y + 12f, infoW, 24f), "Отдельный лист (можно дописать, выложить или сжечь)", _pageInfoStyle);
+            }
+        }
+
+        private void RenderStatusFooter(Rect rect)
+        {
+            if (string.IsNullOrEmpty(_statusMessage) || Time.realtimeSinceStartup >= _statusExpireTime)
+            {
+                return;
             }
 
-            if (GUI.Button(new Rect(rect.xMax - 110f, rect.y + 9f, 98f, 30f), "Закрыть [Esc]", _btnStyle))
-            {
-                Close();
-            }
+            GUI.DrawTexture(rect, _toolbarBgTex);
+            GUI.Label(new Rect(rect.x + 12f, rect.y + 2f, rect.width - 24f, rect.height - 4f), _statusMessage, _statusStyle);
+        }
+
+        private void RenderTearProgressModal(Rect bodyRect)
+        {
+            const float modalW = 340f;
+            const float modalH = 92f;
+            Rect box = new(
+                bodyRect.x + (bodyRect.width - modalW) * 0.5f,
+                bodyRect.y + (bodyRect.height - modalH) * 0.5f,
+                modalW,
+                modalH);
+
+            GUI.DrawTexture(box, _toolbarBgTex);
+
+            float progress = GetTearProgress01();
+            GUI.Label(new Rect(box.x + 14f, box.y + 10f, box.width - 28f, 24f), "Вырывание страницы...", _progressLabelStyle);
+
+            Rect track = new(box.x + 18f, box.y + 42f, box.width - 36f, 16f);
+            GUI.DrawTexture(track, _progressTrackTex);
+
+            Rect fill = new(track.x + 2f, track.y + 2f, Mathf.Max(0f, (track.width - 4f) * progress), track.height - 4f);
+            GUI.DrawTexture(fill, _progressFillTex);
+
+            GUI.Label(new Rect(box.x + 14f, box.y + 64f, box.width - 28f, 20f), "Нажми [Esc] для отмены", _statusStyle);
         }
 
         private void DrawModeTab(Rect rect, string label, NotebookEditTool tool)
@@ -336,11 +501,13 @@ namespace StationeryPack.UI
             _leatherTex ??= MakeSolidTex(new Color(0.27f, 0.15f, 0.08f, 1f));
             _spineTex ??= MakeSolidTex(new Color(0.16f, 0.09f, 0.05f, 1f));
             _toolbarBgTex ??= MakeSolidTex(new Color(0.13f, 0.13f, 0.15f, 0.96f));
+            _progressTrackTex ??= MakeSolidTex(new Color(0.07f, 0.07f, 0.09f, 1f));
+            _progressFillTex ??= MakeSolidTex(new Color(0.84f, 0.74f, 0.46f, 1f));
             _btnNormalTex ??= MakeSolidTex(new Color(0.22f, 0.23f, 0.26f, 1f));
             _btnActiveTex ??= MakeSolidTex(new Color(0.25f, 0.44f, 0.34f, 1f));
             _btnDangerTex ??= MakeSolidTex(new Color(0.58f, 0.18f, 0.18f, 1f));
             _paperTex ??= MakeRuledPaperTexture(512, 640);
-            _tornStubTex ??= MakeTornStubTexture(16, 128);
+            _eraserRingTex ??= MakeEraserRingTexture(128);
 
             if (_stylesValid && _titleStyle != null)
             {
@@ -364,11 +531,19 @@ namespace StationeryPack.UI
 
             _statusStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 13,
+                fontSize = 12,
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter
             };
             _statusStyle.normal.textColor = new Color(0.96f, 0.84f, 0.48f);
+
+            _progressLabelStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter
+            };
+            _progressLabelStyle.normal.textColor = new Color(0.94f, 0.92f, 0.86f);
 
             _btnStyle = MakeButtonStyle(_btnNormalTex, new Color(0.90f, 0.90f, 0.92f));
             _btnActiveStyle = MakeButtonStyle(_btnActiveTex, Color.white);
@@ -382,7 +557,9 @@ namespace StationeryPack.UI
             {
                 fontSize = 12,
                 fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                padding = new RectOffset(8, 8, 3, 3)
             };
             st.normal.background = bg;
             st.hover.background = bg;
@@ -441,37 +618,44 @@ namespace StationeryPack.UI
             return tex;
         }
 
-        private static Texture2D MakeTornStubTexture(int w, int h)
+        private static Texture2D MakeEraserRingTexture(int size)
         {
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: false)
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: false)
             {
                 hideFlags = HideFlags.HideAndDontSave,
-                wrapMode = TextureWrapMode.Clamp
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
             };
 
-            var pixels = new Color[w * h];
-            Color stubPaper = new(0.85f, 0.81f, 0.72f, 1f);
-            Color shadowEdge = new(0.62f, 0.58f, 0.50f, 0.9f);
-            Color clear = new(0f, 0f, 0f, 0f);
+            var pixels = new Color[size * size];
+            float center = (size - 1) * 0.5f;
+            float outerRadius = center - 1.5f;
+            float innerRadius = outerRadius - 3.2f;
 
-            for (int y = 0; y < h; y++)
+            for (int y = 0; y < size; y++)
             {
-                // Deterministic jagged torn-paper profile
-                int jagWidth = 5 + ((y * 7 + (y / 5) * 11) % (w - 6));
-                for (int x = 0; x < w; x++)
+                float dy = y - center;
+                for (int x = 0; x < size; x++)
                 {
-                    if (x < jagWidth - 1)
+                    float dx = x - center;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    Color c;
+                    if (dist <= innerRadius)
                     {
-                        pixels[y * w + x] = stubPaper;
+                        c = new Color(1f, 1f, 1f, 0.14f);
                     }
-                    else if (x == jagWidth - 1)
+                    else if (dist <= outerRadius)
                     {
-                        pixels[y * w + x] = shadowEdge;
+                        float edgeDist = Mathf.Min(dist - innerRadius, outerRadius - dist);
+                        float alpha = Mathf.Clamp01(edgeDist * 1.4f + 0.35f);
+                        c = new Color(1f, 1f, 1f, alpha);
                     }
                     else
                     {
-                        pixels[y * w + x] = clear;
+                        c = new Color(1f, 1f, 1f, 0f);
                     }
+
+                    pixels[y * size + x] = c;
                 }
             }
 
@@ -486,8 +670,10 @@ namespace StationeryPack.UI
             DestroyTex(ref _leatherTex);
             DestroyTex(ref _spineTex);
             DestroyTex(ref _paperTex);
-            DestroyTex(ref _tornStubTex);
+            DestroyTex(ref _eraserRingTex);
             DestroyTex(ref _toolbarBgTex);
+            DestroyTex(ref _progressTrackTex);
+            DestroyTex(ref _progressFillTex);
             DestroyTex(ref _btnNormalTex);
             DestroyTex(ref _btnActiveTex);
             DestroyTex(ref _btnDangerTex);

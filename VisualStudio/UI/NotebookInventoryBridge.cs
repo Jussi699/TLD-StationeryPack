@@ -373,6 +373,8 @@ namespace StationeryPack.UI
 
         public static void PlayPaperTurnSound() => PlayWorldSound("Play_SndInvPaperPickUp");
 
+        public static void PlayPaperTearSound() => PlayWorldSound("Play_HarvestingPaper");
+
         public static void PlayGuiClick()
         {
             try

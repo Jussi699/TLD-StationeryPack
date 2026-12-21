@@ -41,6 +41,9 @@ namespace StationeryPack.UI
         private bool _hasSewingKitInInv;
         private float _nextInventoryScanTime;
         private float _tearConfirmDeadline;
+        private bool _isTearingPage;
+        private float _tearStartTime;
+        private const float TearDurationSeconds = 0.85f;
         private string _statusMessage = string.Empty;
         private float _statusExpireTime;
 
@@ -130,6 +133,7 @@ namespace StationeryPack.UI
             _saveManager.FlushDirtyToDisk(purgeDestroyedFiles: false);
             _isOpen = false;
             _tearConfirmDeadline = 0f;
+            _isTearingPage = false;
             _activeNotebook = null;
             _activeTornPage = null;
             _activeGearInstanceId = 0;
@@ -159,6 +163,7 @@ namespace StationeryPack.UI
         {
             _isOpen = true;
             _tearConfirmDeadline = 0f;
+            _isTearingPage = false;
             _statusMessage = string.Empty;
             CaptureInputLockOnOpen();
             RefreshAvailableTools(force: true);
@@ -301,7 +306,7 @@ namespace StationeryPack.UI
 
         private void HandleTearPageClicked()
         {
-            if (_isTornPageMode || _activeNotebook == null || !_activeNotebook.HasPages)
+            if (_isTornPageMode || _activeNotebook == null || !_activeNotebook.HasPages || _isTearingPage)
             {
                 return;
             }
@@ -316,7 +321,47 @@ namespace StationeryPack.UI
 
             _tearConfirmDeadline = 0f;
             ResetCanvasDragPartial();
+            _isTearingPage = true;
+            _tearStartTime = Time.realtimeSinceStartup;
+            NotebookInventoryBridge.PlayPaperTearSound();
+        }
 
+        private float GetTearProgress01() =>
+            _isTearingPage
+                ? Mathf.Clamp01((Time.realtimeSinceStartup - _tearStartTime) / TearDurationSeconds)
+                : 0f;
+
+        private void CancelTearPageProgress()
+        {
+            if (!_isTearingPage)
+            {
+                return;
+            }
+
+            _isTearingPage = false;
+            NotebookInventoryBridge.PlayGuiClick();
+            ShowStatus("Вырывание страницы отменено.", 2.2f);
+        }
+
+        private void UpdateTearPageProgress()
+        {
+            if (!_isTearingPage)
+            {
+                return;
+            }
+
+            if (_isTornPageMode || _activeNotebook == null || !_activeNotebook.HasPages)
+            {
+                _isTearingPage = false;
+                return;
+            }
+
+            if (Time.realtimeSinceStartup - _tearStartTime < TearDurationSeconds)
+            {
+                return;
+            }
+
+            _isTearingPage = false;
             if (_activeNotebook.TryTearOutCurrentPage(out NotebookPageContent? detached))
             {
                 MarkActiveContentDirty();

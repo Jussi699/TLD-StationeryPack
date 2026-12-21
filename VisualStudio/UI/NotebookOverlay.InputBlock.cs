@@ -48,6 +48,7 @@ namespace StationeryPack.UI
 
             EnsureCursorUnlocked();
             RefreshAvailableTools(force: false);
+            UpdateTearPageProgress();
             UpdateTextAndInkInputPartial();
         }
 

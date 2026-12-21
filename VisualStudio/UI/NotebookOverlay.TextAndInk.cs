@@ -80,12 +80,15 @@ namespace StationeryPack.UI
             }
 
             EnsurePageTextStyle();
-            HandlePageKeyboardEvents(page);
-            HandlePageMouseEvents(page, pageRect);
+            if (!_isTearingPage)
+            {
+                HandlePageKeyboardEvents(page);
+                HandlePageMouseEvents(page, pageRect);
+            }
 
             if (_markupDirty)
             {
-                bool showCaret = _activeTool == NotebookEditTool.WriteText && _lastCaretBlinkState;
+                bool showCaret = _activeTool == NotebookEditTool.WriteText && !_isTearingPage && _lastCaretBlinkState;
                 _cachedRichMarkup = _textCursor.BuildRichTextMarkup(page, showCaret);
                 _markupDirty = false;
             }
@@ -103,13 +106,20 @@ namespace StationeryPack.UI
             // Overlay freehand ink sketches, manual pen strikethrough lines, and abrasive paper scuffs
             GUI.DrawTexture(pageRect, _canvasBuffer.Texture);
 
-            // Live preview line while dragging a straight horizontal/angled strikethrough stroke
-            if (_isDraggingCanvas && _activeTool == NotebookEditTool.StrikeThrough && _activeStroke is { Points.Count: >= 1 })
+            if (!_isTearingPage)
             {
-                Vector2 mouseGui = GetMouseGuiPosition();
-                if (TryToNormalizedPagePoint(pageRect, mouseGui, out PagePoint curPt))
+                // Live preview line while dragging a straight horizontal/angled strikethrough stroke
+                if (_isDraggingCanvas && _activeTool == NotebookEditTool.StrikeThrough && _activeStroke is { Points.Count: >= 1 })
                 {
-                    DrawPreviewStrikeCursor(pageRect, _strikeStartPoint, curPt);
+                    Vector2 mouseGui = GetMouseGuiPosition();
+                    if (TryToNormalizedPagePoint(pageRect, mouseGui, out PagePoint curPt))
+                    {
+                        DrawPreviewStrikeCursor(pageRect, _strikeStartPoint, curPt);
+                    }
+                }
+                else if (_activeTool == NotebookEditTool.Erase && _eraserRingTex != null)
+                {
+                    DrawEraserZoneCursor(pageRect);
                 }
             }
         }
@@ -426,7 +436,7 @@ namespace StationeryPack.UI
                 return;
             }
 
-            float normRadius = Mathf.Clamp(BrushThickness * 0.008f, 0.015f, 0.08f);
+            float normRadius = ComputeNormalizedEraseRadius();
             int removed = page.EraseStrokesAt(
                 normPt,
                 normRadius,
@@ -527,6 +537,42 @@ namespace StationeryPack.UI
             };
             _richPageTextStyle.normal.textColor = new Color(0.15f, 0.15f, 0.16f, 1f);
             _markupDirty = true;
+        }
+
+        private float ComputeNormalizedEraseRadius() =>
+            Mathf.Clamp(BrushThickness * 0.008f, 0.015f, 0.08f);
+
+        private void DrawEraserZoneCursor(Rect pageRect)
+        {
+            Vector2 mouseGui = GetMouseGuiPosition();
+            if (!pageRect.Contains(mouseGui) || _eraserRingTex == null)
+            {
+                return;
+            }
+
+            float normRadius = ComputeNormalizedEraseRadius();
+            float rx = normRadius * pageRect.width;
+            float ry = normRadius * pageRect.height;
+
+            ErasePermission perm = GetCurrentErasePermission();
+            Color ringColor;
+            if (!perm.CanEraseAnything)
+            {
+                ringColor = new Color(0.76f, 0.22f, 0.22f, 0.72f);
+            }
+            else if (perm.LeavesPaperScuffOnPen)
+            {
+                ringColor = new Color(0.84f, 0.42f, 0.18f, 0.92f);
+            }
+            else
+            {
+                ringColor = new Color(0.22f, 0.30f, 0.40f, 0.90f);
+            }
+
+            Color prevColor = GUI.color;
+            GUI.color = ringColor;
+            GUI.DrawTexture(new Rect(mouseGui.x - rx, mouseGui.y - ry, rx * 2f, ry * 2f), _eraserRingTex);
+            GUI.color = prevColor;
         }
 
         private void DrawPreviewStrikeCursor(Rect pageRect, PagePoint start, PagePoint end)
