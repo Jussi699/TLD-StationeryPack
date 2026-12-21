@@ -68,14 +68,67 @@ namespace StationeryPack.UI
             return tools;
         }
 
-        public static int FindFirstNotebookInstanceId()
+        public static string GetExistingItemGuid(GearItem? gi)
+        {
+            if (gi == null)
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                return ObjectGuid.MaybeGetGuidFromGameObject(gi.gameObject) ?? string.Empty;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// Ensures a persistent TLD <see cref="ObjectGuid"/> is attached to <paramref name="gi"/> so
+        /// <c>GearItem.Serialize</c>/<c>Deserialize</c> preserves notebook and torn-page identity across
+        /// scene transitions and save reloads.
+        /// </summary>
+        public static string GetOrAssignPersistentItemGuid(GearItem? gi)
+        {
+            if (gi == null)
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                string? existing = ObjectGuid.MaybeGetGuidFromGameObject(gi.gameObject);
+                if (!string.IsNullOrWhiteSpace(existing))
+                {
+                    return existing;
+                }
+
+                string created = Guid.NewGuid().ToString("N");
+                ObjectGuid.MaybeAttachObjectGuidAndRegister(gi.gameObject, created);
+                ObjectGuid? attached = ObjectGuid.GetObjectGuidFromGO(gi.gameObject);
+                if (attached != null)
+                {
+                    gi.m_ObjectGuid = attached;
+                }
+                string? registered = ObjectGuid.MaybeGetGuidFromGameObject(gi.gameObject);
+                return !string.IsNullOrWhiteSpace(registered) ? registered : created;
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        public static GearItem? FindFirstNotebookGearItem()
         {
             try
             {
                 Inventory? inv = GameManager.GetInventoryComponent();
                 if (inv?.m_Items == null)
                 {
-                    return 0;
+                    return null;
                 }
 
                 for (int i = 0; i < inv.m_Items.Count; i++)
@@ -84,7 +137,7 @@ namespace StationeryPack.UI
                     GearItem? gi = itemObj != null ? itemObj.m_GearItem : null;
                     if (gi != null && GearNames.IsNotebook(gi.name))
                     {
-                        return gi.m_InstanceID;
+                        return gi;
                     }
                 }
             }
@@ -93,7 +146,13 @@ namespace StationeryPack.UI
                 MelonLogger.Warning($"[{BuildInfo.Name}] Failed to search for notebook: {ex.Message}");
             }
 
-            return 0;
+            return null;
+        }
+
+        public static int FindFirstNotebookInstanceId()
+        {
+            GearItem? gi = FindFirstNotebookGearItem();
+            return gi != null ? gi.m_InstanceID : 0;
         }
 
         public static bool HasUsableScissors()
@@ -235,7 +294,7 @@ namespace StationeryPack.UI
                 TimeOfDay? tod = GameManager.GetTimeOfDayComponent();
                 tod?.Accelerate(0.35f, minutes / 60f, doFadeToBlack: false);
 
-                PlayWorldSound("Play_CraftingCloth");
+                PlayUiSound("Play_SndInvPaper");
                 statusMessage = $"Подшито +{addedPages} стр. (всего {document.PageCount} / {NotebookDocument.MaxPageCount}).";
                 return true;
             }
@@ -270,8 +329,9 @@ namespace StationeryPack.UI
                     return false;
                 }
 
-                saveManager.BindTornPageInstance(spawned.m_InstanceID, detachedPage);
-                PlayWorldSound("Play_HarvestingPaper");
+                string tornGuid = GetOrAssignPersistentItemGuid(spawned);
+                saveManager.BindTornPageInstance(tornGuid, spawned.m_InstanceID, detachedPage);
+                PlayUiSound("Play_SndInvPaper");
                 statusMessage = "Страница вырвана и убрана в инвентарь.";
                 return true;
             }
@@ -284,45 +344,47 @@ namespace StationeryPack.UI
         }
 
         /// <summary>
-        /// Version-tolerant reflection helper that instantiates a gear item in player inventory across
-        /// both TLD 2.25 and TLD Unity 6 IL2CPP PlayerManager method signatures.
+        /// Version-tolerant helper that instantiates a gear item in player inventory across both TLD 2.25
+        /// and TLD Unity 6 without referencing removed <c>GearItem.LoadGearItemPrefab</c> tokens.
         /// </summary>
         public static GearItem? InstantiateGearInInventorySafe(PlayerManager pm, string gearName, int units = 1)
         {
+            int count = Math.Max(1, units);
+
+            // 1. Prefer (string, int, float, InventoryInstantiateFlags) overload present in TLD Unity 6
             MethodInfo[] methods = typeof(PlayerManager)
                 .GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Where(static m => m.Name == nameof(PlayerManager.InstantiateItemInPlayerInventory))
                 .ToArray();
 
-            // 1. Prefer (string, int, float, enum/bool) overload present in modern TLD Unity 6
             foreach (MethodInfo m in methods)
             {
                 ParameterInfo[] ps = m.GetParameters();
                 if (ps.Length >= 2 && ps[0].ParameterType == typeof(string) && ps[1].ParameterType == typeof(int))
                 {
-                    object?[] args = BuildInstantiateArgs(ps, gearName, units);
-                    return m.Invoke(pm, args) as GearItem;
+                    object?[] args = BuildInstantiateArgs(ps, gearName, count);
+                    if (m.Invoke(pm, args) is GearItem direct)
+                    {
+                        return direct;
+                    }
                 }
             }
 
-            // 2. Fallback to (GearItem prefab, int, ...) overloads
-            GearItem? prefab = GearItem.LoadGearItemPrefab(gearName);
-            if (prefab == null)
+            // 2. Universal fallback across TLD 2.25 and Unity 6: GearItem.InstantiateGearItem + AddItemToPlayerInventory
+            GearItem? lastAdded = null;
+            for (int i = 0; i < count; i++)
             {
-                return null;
-            }
-
-            foreach (MethodInfo m in methods)
-            {
-                ParameterInfo[] ps = m.GetParameters();
-                if (ps.Length >= 1 && ps[0].ParameterType == typeof(GearItem))
+                GearItem? created = GearItem.InstantiateGearItem(gearName);
+                if (created == null)
                 {
-                    object?[] args = BuildInstantiateArgs(ps, prefab, units);
-                    return m.Invoke(pm, args) as GearItem;
+                    break;
                 }
+
+                GearItem? added = pm.AddItemToPlayerInventory(created, trackItemLooted: false, enableNotificationFlag: true);
+                lastAdded = added ?? created;
             }
 
-            return null;
+            return lastAdded;
         }
 
         private static object?[] BuildInstantiateArgs(ParameterInfo[] parameters, object firstArg, int units)
@@ -371,9 +433,35 @@ namespace StationeryPack.UI
             return n;
         }
 
-        public static void PlayPaperTurnSound() => PlayWorldSound("Play_SndInvPaperPickUp");
+        public static void PlayNotebookOpenSound() => PlayUiSound("Play_GUIJournalOpen");
 
-        public static void PlayPaperTearSound() => PlayWorldSound("Play_HarvestingPaper");
+        public static void PlayNotebookCloseSound() => PlayUiSound("Play_GUIJournalClose");
+
+        public static void PlayPaperTurnSound() => PlayUiSound("Play_MapPageFlip");
+
+        public static uint StartPaperTearLoop() => PlayUiSound("Play_HarvestingPaper");
+
+        public static void StopAudioLoop(ref uint audioId, int fadeOutMs = 120)
+        {
+            if (audioId == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                uint id = audioId;
+                GameAudioManager.StopPlayingID(ref id, fadeOutMs);
+            }
+            catch
+            {
+                // Ignore if sound already ended
+            }
+            finally
+            {
+                audioId = 0;
+            }
+        }
 
         public static void PlayGuiClick()
         {
@@ -399,20 +487,22 @@ namespace StationeryPack.UI
             }
         }
 
-        private static void PlayWorldSound(string eventName)
+        private static uint PlayUiSound(string eventName)
         {
             try
             {
-                GameObject? playerObj = GameManager.GetPlayerObject();
-                if (playerObj != null)
+                GameObject? emitter = InterfaceManager.GetSoundEmitter() ?? GameManager.GetPlayerObject();
+                if (emitter != null)
                 {
-                    GameAudioManager.PlaySound(eventName, playerObj);
+                    return GameAudioManager.PlaySound(eventName, emitter);
                 }
             }
             catch
             {
-                // Ignore missing Wwise event or inactive player object
+                // Ignore missing Wwise event or inactive emitter
             }
+
+            return 0;
         }
     }
 }

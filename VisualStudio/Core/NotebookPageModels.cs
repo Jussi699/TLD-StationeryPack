@@ -199,8 +199,8 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
-        /// Erases freehand stroke points inside the normalized circle <c>(center, radius)</c>, splitting strokes cleanly
-        /// when the eraser passes across their midsection.
+        /// Erases only the portions of freehand or straight strokes that fall inside the normalized
+        /// circle <c>(center, radius)</c>, clipping individual line segments cleanly at the circle boundary.
         /// </summary>
         public int EraseStrokesAt(
             PagePoint center,
@@ -217,78 +217,170 @@ namespace StationeryPack.Core
             }
 
             float rSq = radius * radius;
-            int removedPoints = 0;
+            int modifiedStrokes = 0;
             var updatedStrokes = new List<InkStroke>(Strokes.Count);
 
             foreach (InkStroke stroke in Strokes)
             {
                 bool allowed = (stroke.Instrument == WritingInstrumentKind.Pencil && canErasePencil)
                             || (stroke.Instrument == WritingInstrumentKind.Pen && canErasePen);
-                if (!allowed)
+                if (!allowed || stroke.Points.Count == 0)
                 {
                     updatedStrokes.Add(stroke);
                     continue;
                 }
 
-                List<PagePoint>? currentSegment = null;
-                bool touchedThisStroke = false;
-
-                foreach (PagePoint pt in stroke.Points)
+                if (ClipStrokeOutsideCircle(stroke, center, rSq, out List<InkStroke> survivingPieces))
                 {
-                    if (pt.DistanceSquaredTo(center) <= rSq)
+                    modifiedStrokes++;
+                    if (stroke.Instrument == WritingInstrumentKind.Pen)
                     {
-                        touchedThisStroke = true;
-                        removedPoints++;
-                        if (stroke.Instrument == WritingInstrumentKind.Pen)
-                        {
-                            erasedAnyPenStroke = true;
-                        }
-
-                        if (currentSegment is { Count: > 0 })
-                        {
-                            updatedStrokes.Add(new InkStroke
-                            {
-                                Color = stroke.Color,
-                                Instrument = stroke.Instrument,
-                                Thickness = stroke.Thickness,
-                                Points = currentSegment
-                            });
-                            currentSegment = null;
-                        }
+                        erasedAnyPenStroke = true;
                     }
-                    else
-                    {
-                        currentSegment ??= new List<PagePoint>();
-                        currentSegment.Add(pt);
-                    }
+                    updatedStrokes.AddRange(survivingPieces);
                 }
-
-                if (!touchedThisStroke)
+                else
                 {
                     updatedStrokes.Add(stroke);
                 }
-                else if (currentSegment is { Count: > 0 })
-                {
-                    updatedStrokes.Add(new InkStroke
-                    {
-                        Color = stroke.Color,
-                        Instrument = stroke.Instrument,
-                        Thickness = stroke.Thickness,
-                        Points = currentSegment
-                    });
-                }
             }
 
-            if (removedPoints > 0)
+            if (modifiedStrokes > 0)
             {
                 Strokes = updatedStrokes;
                 if (erasedAnyPenStroke && leaveScuffOnPenErase)
                 {
-                    AddScuffMark(center.X, center.Y, Math.Max(radius, 0.025f), intensity: 0.45f);
+                    AddScuffMark(center.X, center.Y, Math.Max(0.012f, radius * 0.92f), intensity: 0.42f);
                 }
             }
 
-            return removedPoints;
+            return modifiedStrokes;
+        }
+
+        private static bool ClipStrokeOutsideCircle(
+            InkStroke stroke,
+            PagePoint center,
+            float radiusSquared,
+            out List<InkStroke> survivingPieces)
+        {
+            var pieces = new List<InkStroke>();
+            survivingPieces = pieces;
+            List<PagePoint> pts = stroke.Points;
+
+            if (pts.Count == 1)
+            {
+                return pts[0].DistanceSquaredTo(center) <= radiusSquared;
+            }
+
+            bool modified = false;
+            List<PagePoint>? current = null;
+
+            void FlushCurrent()
+            {
+                if (current is { Count: >= 2 })
+                {
+                    pieces.Add(new InkStroke
+                    {
+                        Color = stroke.Color,
+                        Instrument = stroke.Instrument,
+                        Thickness = stroke.Thickness,
+                        Points = current
+                    });
+                }
+                current = null;
+            }
+
+            void AppendSegment(PagePoint a, PagePoint b)
+            {
+                if (a.DistanceSquaredTo(b) < 1e-8f)
+                {
+                    return;
+                }
+
+                if (current == null)
+                {
+                    current = new List<PagePoint> { a, b };
+                }
+                else if (current[^1].DistanceSquaredTo(a) < 1e-6f)
+                {
+                    current.Add(b);
+                }
+                else
+                {
+                    FlushCurrent();
+                    current = new List<PagePoint> { a, b };
+                }
+            }
+
+            const float eps = 1e-4f;
+            for (int i = 1; i < pts.Count; i++)
+            {
+                PagePoint p0 = pts[i - 1];
+                PagePoint p1 = pts[i];
+
+                float dx = p1.X - p0.X;
+                float dy = p1.Y - p0.Y;
+                float fx = p0.X - center.X;
+                float fy = p0.Y - center.Y;
+
+                float a = dx * dx + dy * dy;
+                float c = fx * fx + fy * fy - radiusSquared;
+
+                if (a <= 1e-10f)
+                {
+                    if (c <= 0f)
+                    {
+                        modified = true;
+                        FlushCurrent();
+                    }
+                    continue;
+                }
+
+                float b = 2f * (fx * dx + fy * dy);
+                float disc = b * b - 4f * a * c;
+
+                if (disc <= 0f)
+                {
+                    AppendSegment(p0, p1);
+                    continue;
+                }
+
+                float sqrtDisc = MathF.Sqrt(disc);
+                float inv2a = 0.5f / a;
+                float tEnter = (-b - sqrtDisc) * inv2a;
+                float tExit = (-b + sqrtDisc) * inv2a;
+
+                // Entire segment lies strictly outside the circle along its ray
+                if (tExit <= eps || tEnter >= 1f - eps)
+                {
+                    AppendSegment(p0, p1);
+                    continue;
+                }
+
+                modified = true;
+
+                // Keep portion strictly before entering the eraser circle
+                if (tEnter > eps)
+                {
+                    PagePoint enterPt = new(p0.X + dx * tEnter, p0.Y + dy * tEnter);
+                    AppendSegment(p0, enterPt);
+                    FlushCurrent();
+                }
+                else
+                {
+                    FlushCurrent();
+                }
+
+                // Keep portion strictly after exiting the eraser circle
+                if (tExit < 1f - eps)
+                {
+                    PagePoint exitPt = new(p0.X + dx * tExit, p0.Y + dy * tExit);
+                    AppendSegment(exitPt, p1);
+                }
+            }
+
+            FlushCurrent();
+            return modified;
         }
 
         public void AddScuffMark(float x, float y, float radius, float intensity)

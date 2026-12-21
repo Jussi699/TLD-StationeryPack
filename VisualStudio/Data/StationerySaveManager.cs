@@ -19,7 +19,9 @@ namespace StationeryPack.Data
         };
 
         private readonly string _baseDirectory;
+        private readonly Dictionary<string, NotebookIndexEntry> _notebooksByGuid = new(StringComparer.Ordinal);
         private readonly Dictionary<int, NotebookIndexEntry> _notebooksByInstance = new();
+        private readonly Dictionary<string, TornPageIndexEntry> _tornPagesByGuid = new(StringComparer.Ordinal);
         private readonly Dictionary<int, TornPageIndexEntry> _tornPagesByInstance = new();
         private readonly Dictionary<string, NotebookDocument> _loadedNotebooks = new(StringComparer.Ordinal);
         private readonly Dictionary<string, NotebookPageContent> _loadedTornPages = new(StringComparer.Ordinal);
@@ -58,7 +60,9 @@ namespace StationeryPack.Data
         {
             string normalized = SanitizeSlotName(saveSlotName);
             if (string.Equals(_activeSlot, normalized, StringComparison.Ordinal) &&
-                (_notebooksByInstance.Count > 0 || _tornPagesByInstance.Count > 0 || File.Exists(GetIndexFilePath(normalized))))
+                (_notebooksByGuid.Count > 0 || _notebooksByInstance.Count > 0 ||
+                 _tornPagesByGuid.Count > 0 || _tornPagesByInstance.Count > 0 ||
+                 File.Exists(GetIndexFilePath(normalized))))
             {
                 return;
             }
@@ -82,7 +86,9 @@ namespace StationeryPack.Data
             }
 
             if (string.Equals(_activeSlot, FallbackSlotName, StringComparison.Ordinal) &&
-                (_notebooksByInstance.Count > 0 || _tornPagesByInstance.Count > 0 || _spawnedScenes.Count > 0))
+                (_notebooksByGuid.Count > 0 || _notebooksByInstance.Count > 0 ||
+                 _tornPagesByGuid.Count > 0 || _tornPagesByInstance.Count > 0 ||
+                 _spawnedScenes.Count > 0))
             {
                 _activeSlot = normalized;
                 _indexDirty = true;
@@ -117,7 +123,16 @@ namespace StationeryPack.Data
 
                 foreach (NotebookIndexEntry nb in index.Notebooks)
                 {
-                    if (nb.InstanceId != 0 && !string.IsNullOrWhiteSpace(nb.DocumentId))
+                    if (string.IsNullOrWhiteSpace(nb.DocumentId))
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(nb.ItemGuid))
+                    {
+                        _notebooksByGuid[nb.ItemGuid] = nb;
+                    }
+                    if (nb.InstanceId != 0)
                     {
                         _notebooksByInstance[nb.InstanceId] = nb;
                     }
@@ -125,7 +140,16 @@ namespace StationeryPack.Data
 
                 foreach (TornPageIndexEntry tp in index.TornPages)
                 {
-                    if (tp.InstanceId != 0 && !string.IsNullOrWhiteSpace(tp.PageId))
+                    if (string.IsNullOrWhiteSpace(tp.PageId))
+                    {
+                        continue;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(tp.ItemGuid))
+                    {
+                        _tornPagesByGuid[tp.ItemGuid] = tp;
+                    }
+                    if (tp.InstanceId != 0)
                     {
                         _tornPagesByInstance[tp.InstanceId] = tp;
                     }
@@ -148,9 +172,13 @@ namespace StationeryPack.Data
         /// <summary>
         /// Fast O(1) page-count lookup used by dynamic weight and inventory description patches without disk I/O.
         /// </summary>
-        public int GetNotebookPageCountFast(int gearInstanceId)
+        public int GetNotebookPageCountFast(int gearInstanceId) =>
+            GetNotebookPageCountFast(itemGuid: null, gearInstanceId);
+
+        public int GetNotebookPageCountFast(string? itemGuid, int gearInstanceId)
         {
-            if (gearInstanceId != 0 && _notebooksByInstance.TryGetValue(gearInstanceId, out NotebookIndexEntry? meta))
+            NotebookIndexEntry? meta = FindNotebookMeta(itemGuid, gearInstanceId);
+            if (meta != null)
             {
                 return Math.Clamp(meta.PageCount, 0, NotebookDocument.MaxPageCount);
             }
@@ -161,41 +189,49 @@ namespace StationeryPack.Data
         public float GetNotebookWeightKgFast(
             int gearInstanceId,
             float singleLeatherWeightKg = NotebookDocument.DefaultDriedLeatherWeightKg,
+            float paperStackWeightKg = NotebookDocument.DefaultPaperStackWeightKg) =>
+            GetNotebookWeightKgFast(itemGuid: null, gearInstanceId, singleLeatherWeightKg, paperStackWeightKg);
+
+        public float GetNotebookWeightKgFast(
+            string? itemGuid,
+            int gearInstanceId,
+            float singleLeatherWeightKg = NotebookDocument.DefaultDriedLeatherWeightKg,
             float paperStackWeightKg = NotebookDocument.DefaultPaperStackWeightKg)
         {
-            int pages = GetNotebookPageCountFast(gearInstanceId);
+            int pages = GetNotebookPageCountFast(itemGuid, gearInstanceId);
             return NotebookDocument.ComputeWeightKg(pages, singleLeatherWeightKg, paperStackWeightKg);
         }
 
-        public string GetItemPreviewFast(int gearInstanceId, bool isNotebook)
+        public string GetItemPreviewFast(int gearInstanceId, bool isNotebook) =>
+            GetItemPreviewFast(itemGuid: null, gearInstanceId, isNotebook);
+
+        public string GetItemPreviewFast(string? itemGuid, int gearInstanceId, bool isNotebook)
         {
-            if (gearInstanceId == 0)
+            if (isNotebook)
             {
-                return string.Empty;
+                NotebookIndexEntry? nb = FindNotebookMeta(itemGuid, gearInstanceId);
+                return nb != null ? nb.Preview : string.Empty;
             }
 
-            if (isNotebook && _notebooksByInstance.TryGetValue(gearInstanceId, out NotebookIndexEntry? nb))
-            {
-                return nb.Preview;
-            }
-
-            if (!isNotebook && _tornPagesByInstance.TryGetValue(gearInstanceId, out TornPageIndexEntry? tp))
-            {
-                return tp.Preview;
-            }
-
-            return string.Empty;
+            TornPageIndexEntry? tp = FindTornPageMeta(itemGuid, gearInstanceId);
+            return tp != null ? tp.Preview : string.Empty;
         }
 
         /// <summary>
-        /// Lazily loads (or initializes on first open) the <see cref="NotebookDocument"/> bound to a <c>GearItem</c> instance ID.
+        /// Lazily loads (or initializes on first open) the <see cref="NotebookDocument"/> bound to an item.
+        /// Prefers persistent <c>ObjectGuid</c> so pages survive scene transitions even when Unity instance IDs change.
         /// </summary>
-        public NotebookDocument GetOrCreateNotebook(int gearInstanceId)
+        public NotebookDocument GetOrCreateNotebook(int gearInstanceId) =>
+            GetOrCreateNotebook(itemGuid: null, gearInstanceId);
+
+        public NotebookDocument GetOrCreateNotebook(string? itemGuid, int gearInstanceId)
         {
-            if (_notebooksByInstance.TryGetValue(gearInstanceId, out NotebookIndexEntry? meta))
+            NotebookIndexEntry? meta = FindNotebookMeta(itemGuid, gearInstanceId);
+            if (meta != null)
             {
                 if (_loadedNotebooks.TryGetValue(meta.DocumentId, out NotebookDocument? cached))
                 {
+                    SyncNotebookIndexMeta(itemGuid, gearInstanceId, cached);
                     return cached;
                 }
 
@@ -210,7 +246,7 @@ namespace StationeryPack.Data
                         {
                             NotebookDocument loaded = StationeryDtoMapper.FromDto(dto);
                             _loadedNotebooks[loaded.DocumentId] = loaded;
-                            SyncNotebookIndexMeta(gearInstanceId, loaded);
+                            SyncNotebookIndexMeta(itemGuid, gearInstanceId, loaded);
                             return loaded;
                         }
                     }
@@ -223,9 +259,9 @@ namespace StationeryPack.Data
 
             var created = NotebookDocument.CreateNew();
             _loadedNotebooks[created.DocumentId] = created;
-            if (gearInstanceId != 0)
+            if (!string.IsNullOrWhiteSpace(itemGuid) || gearInstanceId != 0)
             {
-                SyncNotebookIndexMeta(gearInstanceId, created);
+                SyncNotebookIndexMeta(itemGuid, gearInstanceId, created);
                 _dirtyNotebookIds.Add(created.DocumentId);
                 _indexDirty = true;
             }
@@ -235,21 +271,27 @@ namespace StationeryPack.Data
         /// <summary>
         /// Marks a notebook as modified and updates its O(1) in-memory weight/page-count index immediately.
         /// </summary>
-        public void MarkNotebookDirty(int gearInstanceId, NotebookDocument document)
+        public void MarkNotebookDirty(int gearInstanceId, NotebookDocument document) =>
+            MarkNotebookDirty(itemGuid: null, gearInstanceId, document);
+
+        public void MarkNotebookDirty(string? itemGuid, int gearInstanceId, NotebookDocument document)
         {
             _loadedNotebooks[document.DocumentId] = document;
             _dirtyNotebookIds.Add(document.DocumentId);
-            if (gearInstanceId != 0)
+            if (!string.IsNullOrWhiteSpace(itemGuid) || gearInstanceId != 0)
             {
-                SyncNotebookIndexMeta(gearInstanceId, document);
+                SyncNotebookIndexMeta(itemGuid, gearInstanceId, document);
                 _indexDirty = true;
             }
         }
 
         /// <summary>
-        /// Registers a newly torn-out page against the spawned <c>GEAR_TornPage</c> instance ID.
+        /// Registers a newly torn-out page against the spawned <c>GEAR_TornPage</c> persistent GUID and instance ID.
         /// </summary>
-        public void BindTornPageInstance(int tornGearInstanceId, NotebookPageContent pageContent)
+        public void BindTornPageInstance(int tornGearInstanceId, NotebookPageContent pageContent) =>
+            BindTornPageInstance(itemGuid: null, tornGearInstanceId, pageContent);
+
+        public void BindTornPageInstance(string? itemGuid, int tornGearInstanceId, NotebookPageContent pageContent)
         {
             if (string.IsNullOrWhiteSpace(pageContent.PageId))
             {
@@ -260,27 +302,27 @@ namespace StationeryPack.Data
             _dirtyTornPageIds.Add(pageContent.PageId);
             _pendingDeletedPageIds.Remove(pageContent.PageId);
 
-            if (tornGearInstanceId != 0)
+            if (!string.IsNullOrWhiteSpace(itemGuid) || tornGearInstanceId != 0)
             {
-                _tornPagesByInstance[tornGearInstanceId] = new TornPageIndexEntry
-                {
-                    InstanceId = tornGearInstanceId,
-                    PageId = pageContent.PageId,
-                    Preview = ExtractPagePreview(pageContent)
-                };
+                SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, pageContent);
                 _indexDirty = true;
             }
         }
 
         /// <summary>
-        /// Lazily loads (or creates blank) <see cref="NotebookPageContent"/> for a <c>GEAR_TornPage</c> instance.
+        /// Lazily loads (or creates blank) <see cref="NotebookPageContent"/> for a <c>GEAR_TornPage</c>.
         /// </summary>
-        public NotebookPageContent GetOrCreateTornPage(int tornGearInstanceId)
+        public NotebookPageContent GetOrCreateTornPage(int tornGearInstanceId) =>
+            GetOrCreateTornPage(itemGuid: null, tornGearInstanceId);
+
+        public NotebookPageContent GetOrCreateTornPage(string? itemGuid, int tornGearInstanceId)
         {
-            if (_tornPagesByInstance.TryGetValue(tornGearInstanceId, out TornPageIndexEntry? meta))
+            TornPageIndexEntry? meta = FindTornPageMeta(itemGuid, tornGearInstanceId);
+            if (meta != null)
             {
                 if (_loadedTornPages.TryGetValue(meta.PageId, out NotebookPageContent? cached))
                 {
+                    SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, cached);
                     return cached;
                 }
 
@@ -295,6 +337,7 @@ namespace StationeryPack.Data
                         {
                             NotebookPageContent loaded = StationeryDtoMapper.FromPageDto(dto);
                             _loadedTornPages[loaded.PageId] = loaded;
+                            SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, loaded);
                             return loaded;
                         }
                     }
@@ -306,22 +349,20 @@ namespace StationeryPack.Data
             }
 
             var blank = new NotebookPageContent();
-            BindTornPageInstance(tornGearInstanceId, blank);
+            BindTornPageInstance(itemGuid, tornGearInstanceId, blank);
             return blank;
         }
 
-        public void MarkTornPageDirty(int tornGearInstanceId, NotebookPageContent pageContent)
+        public void MarkTornPageDirty(int tornGearInstanceId, NotebookPageContent pageContent) =>
+            MarkTornPageDirty(itemGuid: null, tornGearInstanceId, pageContent);
+
+        public void MarkTornPageDirty(string? itemGuid, int tornGearInstanceId, NotebookPageContent pageContent)
         {
             _loadedTornPages[pageContent.PageId] = pageContent;
             _dirtyTornPageIds.Add(pageContent.PageId);
-            if (tornGearInstanceId != 0)
+            if (!string.IsNullOrWhiteSpace(itemGuid) || tornGearInstanceId != 0)
             {
-                _tornPagesByInstance[tornGearInstanceId] = new TornPageIndexEntry
-                {
-                    InstanceId = tornGearInstanceId,
-                    PageId = pageContent.PageId,
-                    Preview = ExtractPagePreview(pageContent)
-                };
+                SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, pageContent);
                 _indexDirty = true;
             }
         }
@@ -330,11 +371,32 @@ namespace StationeryPack.Data
         /// Marks a torn page as burned/destroyed in memory; actual disk file removal is deferred until
         /// <see cref="CommitActiveSlot"/> so reloading an earlier save preserves consistency.
         /// </summary>
-        public void MarkTornPageDestroyed(int tornGearInstanceId)
+        public void MarkTornPageDestroyed(int tornGearInstanceId) =>
+            MarkTornPageDestroyed(itemGuid: null, tornGearInstanceId);
+
+        public void MarkTornPageDestroyed(string? itemGuid, int tornGearInstanceId)
         {
-            if (!_tornPagesByInstance.Remove(tornGearInstanceId, out TornPageIndexEntry? removed))
+            TornPageIndexEntry? removed = FindTornPageMeta(itemGuid, tornGearInstanceId);
+            if (removed == null)
             {
                 return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(removed.ItemGuid))
+            {
+                _tornPagesByGuid.Remove(removed.ItemGuid);
+            }
+            if (!string.IsNullOrWhiteSpace(itemGuid))
+            {
+                _tornPagesByGuid.Remove(itemGuid);
+            }
+            if (removed.InstanceId != 0)
+            {
+                _tornPagesByInstance.Remove(removed.InstanceId);
+            }
+            if (tornGearInstanceId != 0)
+            {
+                _tornPagesByInstance.Remove(tornGearInstanceId);
             }
 
             _loadedTornPages.Remove(removed.PageId);
@@ -398,8 +460,10 @@ namespace StationeryPack.Data
                 {
                     foreach (string deadPageId in _pendingDeletedPageIds)
                     {
-                        // Only delete file if no other instance references the same PageId
-                        bool stillReferenced = _tornPagesByInstance.Values.Any(v => v.PageId == deadPageId);
+                        // Only delete file if no other instance or GUID references the same PageId
+                        bool stillReferenced =
+                            _tornPagesByGuid.Values.Any(v => v.PageId == deadPageId) ||
+                            _tornPagesByInstance.Values.Any(v => v.PageId == deadPageId);
                         if (!stillReferenced)
                         {
                             string deadPath = GetTornPageFilePath(_activeSlot, deadPageId);
@@ -417,8 +481,8 @@ namespace StationeryPack.Data
                     var indexDto = new SlotIndexSaveData
                     {
                         ModVersion = BuildInfo.Version,
-                        Notebooks = _notebooksByInstance.Values.OrderBy(static x => x.InstanceId).ToList(),
-                        TornPages = _tornPagesByInstance.Values.OrderBy(static x => x.InstanceId).ToList(),
+                        Notebooks = CollectDistinctNotebooks(),
+                        TornPages = CollectDistinctTornPages(),
                         SpawnedTabletopScenes = _spawnedScenes.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase).ToList()
                     };
                     string indexJson = JsonSerializer.Serialize(indexDto, JsonOptions);
@@ -489,7 +553,9 @@ namespace StationeryPack.Data
 
         private void ClearInMemoryState()
         {
+            _notebooksByGuid.Clear();
             _notebooksByInstance.Clear();
+            _tornPagesByGuid.Clear();
             _tornPagesByInstance.Clear();
             _loadedNotebooks.Clear();
             _loadedTornPages.Clear();
@@ -500,16 +566,130 @@ namespace StationeryPack.Data
             _indexDirty = false;
         }
 
-        private void SyncNotebookIndexMeta(int gearInstanceId, NotebookDocument doc)
+        private NotebookIndexEntry? FindNotebookMeta(string? itemGuid, int gearInstanceId)
         {
-            _notebooksByInstance[gearInstanceId] = new NotebookIndexEntry
+            if (!string.IsNullOrWhiteSpace(itemGuid) &&
+                _notebooksByGuid.TryGetValue(itemGuid, out NotebookIndexEntry? byGuid))
             {
-                InstanceId = gearInstanceId,
+                return byGuid;
+            }
+
+            if (gearInstanceId != 0 &&
+                _notebooksByInstance.TryGetValue(gearInstanceId, out NotebookIndexEntry? byInst))
+            {
+                return byInst;
+            }
+
+            return null;
+        }
+
+        private TornPageIndexEntry? FindTornPageMeta(string? itemGuid, int tornGearInstanceId)
+        {
+            if (!string.IsNullOrWhiteSpace(itemGuid) &&
+                _tornPagesByGuid.TryGetValue(itemGuid, out TornPageIndexEntry? byGuid))
+            {
+                return byGuid;
+            }
+
+            if (tornGearInstanceId != 0 &&
+                _tornPagesByInstance.TryGetValue(tornGearInstanceId, out TornPageIndexEntry? byInst))
+            {
+                return byInst;
+            }
+
+            return null;
+        }
+
+        private void SyncNotebookIndexMeta(string? itemGuid, int gearInstanceId, NotebookDocument doc)
+        {
+            NotebookIndexEntry? existing = FindNotebookMeta(itemGuid, gearInstanceId);
+            string resolvedGuid = !string.IsNullOrWhiteSpace(itemGuid)
+                ? itemGuid
+                : existing?.ItemGuid ?? string.Empty;
+            int resolvedInst = gearInstanceId != 0
+                ? gearInstanceId
+                : existing?.InstanceId ?? 0;
+
+            var entry = new NotebookIndexEntry
+            {
+                ItemGuid = resolvedGuid,
+                InstanceId = resolvedInst,
                 DocumentId = doc.DocumentId,
                 PageCount = doc.PageCount,
                 CurrentPageIndex = doc.CurrentPageIndex,
                 Preview = doc.GetPreviewSummary()
             };
+
+            if (!string.IsNullOrWhiteSpace(resolvedGuid))
+            {
+                _notebooksByGuid[resolvedGuid] = entry;
+            }
+            if (resolvedInst != 0)
+            {
+                _notebooksByInstance[resolvedInst] = entry;
+            }
+        }
+
+        private void SyncTornPageIndexMeta(string? itemGuid, int tornGearInstanceId, NotebookPageContent page)
+        {
+            TornPageIndexEntry? existing = FindTornPageMeta(itemGuid, tornGearInstanceId);
+            string resolvedGuid = !string.IsNullOrWhiteSpace(itemGuid)
+                ? itemGuid
+                : existing?.ItemGuid ?? string.Empty;
+            int resolvedInst = tornGearInstanceId != 0
+                ? tornGearInstanceId
+                : existing?.InstanceId ?? 0;
+
+            var entry = new TornPageIndexEntry
+            {
+                ItemGuid = resolvedGuid,
+                InstanceId = resolvedInst,
+                PageId = page.PageId,
+                Preview = ExtractPagePreview(page)
+            };
+
+            if (!string.IsNullOrWhiteSpace(resolvedGuid))
+            {
+                _tornPagesByGuid[resolvedGuid] = entry;
+            }
+            if (resolvedInst != 0)
+            {
+                _tornPagesByInstance[resolvedInst] = entry;
+            }
+        }
+
+        private List<NotebookIndexEntry> CollectDistinctNotebooks()
+        {
+            var byDoc = new Dictionary<string, NotebookIndexEntry>(StringComparer.Ordinal);
+            foreach (NotebookIndexEntry entry in _notebooksByInstance.Values)
+            {
+                byDoc[entry.DocumentId] = entry;
+            }
+            foreach (NotebookIndexEntry entry in _notebooksByGuid.Values)
+            {
+                byDoc[entry.DocumentId] = entry;
+            }
+            return byDoc.Values
+                .OrderBy(static x => x.ItemGuid, StringComparer.Ordinal)
+                .ThenBy(static x => x.InstanceId)
+                .ToList();
+        }
+
+        private List<TornPageIndexEntry> CollectDistinctTornPages()
+        {
+            var byPage = new Dictionary<string, TornPageIndexEntry>(StringComparer.Ordinal);
+            foreach (TornPageIndexEntry entry in _tornPagesByInstance.Values)
+            {
+                byPage[entry.PageId] = entry;
+            }
+            foreach (TornPageIndexEntry entry in _tornPagesByGuid.Values)
+            {
+                byPage[entry.PageId] = entry;
+            }
+            return byPage.Values
+                .OrderBy(static x => x.ItemGuid, StringComparer.Ordinal)
+                .ThenBy(static x => x.InstanceId)
+                .ToList();
         }
 
         private static string ExtractPagePreview(NotebookPageContent page)

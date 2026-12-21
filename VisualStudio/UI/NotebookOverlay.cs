@@ -27,6 +27,7 @@ namespace StationeryPack.UI
 
         private bool _isOpen;
         private bool _isTornPageMode;
+        private string _activeItemGuid = string.Empty;
         private int _activeGearInstanceId;
         private NotebookDocument? _activeNotebook;
         private NotebookPageContent? _activeTornPage;
@@ -43,7 +44,8 @@ namespace StationeryPack.UI
         private float _tearConfirmDeadline;
         private bool _isTearingPage;
         private float _tearStartTime;
-        private const float TearDurationSeconds = 0.85f;
+        private uint _tearAudioId;
+        private const float TearDurationSeconds = 1.35f;
         private string _statusMessage = string.Empty;
         private float _statusExpireTime;
 
@@ -59,25 +61,26 @@ namespace StationeryPack.UI
         public NotebookPageContent? ActivePage =>
             _isTornPageMode ? _activeTornPage : _activeNotebook?.CurrentPage;
 
-        public void OpenNotebook(int gearInstanceId)
+        public void OpenNotebook(int gearInstanceId, string? itemGuid = null)
         {
             if (_isOpen)
             {
                 Close();
             }
 
+            _activeItemGuid = itemGuid ?? string.Empty;
             _activeGearInstanceId = gearInstanceId;
             _isTornPageMode = false;
-            _activeNotebook = _saveManager.GetOrCreateNotebook(gearInstanceId);
+            _activeNotebook = _saveManager.GetOrCreateNotebook(_activeItemGuid, gearInstanceId);
             _activeTornPage = null;
             ActivateOverlayCommon();
         }
 
-        public void OpenNotebookWithTool(int notebookInstanceId, int preferredToolInstanceId)
+        public void OpenNotebookWithTool(int notebookInstanceId, int preferredToolInstanceId, string? notebookGuid = null)
         {
             _selectedWritingToolInstanceId = preferredToolInstanceId;
             _activeTool = NotebookEditTool.WriteText;
-            OpenNotebook(notebookInstanceId);
+            OpenNotebook(notebookInstanceId, notebookGuid);
 
             InventoryToolItem selected = GetSelectedWritingTool();
             if (!string.IsNullOrEmpty(selected.GearName) &&
@@ -87,16 +90,17 @@ namespace StationeryPack.UI
             }
         }
 
-        public void OpenTornPage(int gearInstanceId)
+        public void OpenTornPage(int gearInstanceId, string? itemGuid = null)
         {
             if (_isOpen)
             {
                 Close();
             }
 
+            _activeItemGuid = itemGuid ?? string.Empty;
             _activeGearInstanceId = gearInstanceId;
             _isTornPageMode = true;
-            _activeTornPage = _saveManager.GetOrCreateTornPage(gearInstanceId);
+            _activeTornPage = _saveManager.GetOrCreateTornPage(_activeItemGuid, gearInstanceId);
             _activeNotebook = null;
             ActivateOverlayCommon();
         }
@@ -109,13 +113,14 @@ namespace StationeryPack.UI
                 return true;
             }
 
-            int nbId = NotebookInventoryBridge.FindFirstNotebookInstanceId();
-            if (nbId == 0)
+            GearItem? notebook = NotebookInventoryBridge.FindFirstNotebookGearItem();
+            if (notebook == null)
             {
                 return false;
             }
 
-            OpenNotebook(nbId);
+            string guid = NotebookInventoryBridge.GetOrAssignPersistentItemGuid(notebook);
+            OpenNotebook(notebook.m_InstanceID, guid);
             _suppressTypingUntil = Time.realtimeSinceStartup + 0.14f;
             return true;
         }
@@ -127,6 +132,7 @@ namespace StationeryPack.UI
                 return;
             }
 
+            NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             ResetCanvasDragPartial();
             OnOverlayClosedPartial();
 
@@ -136,10 +142,11 @@ namespace StationeryPack.UI
             _isTearingPage = false;
             _activeNotebook = null;
             _activeTornPage = null;
+            _activeItemGuid = string.Empty;
             _activeGearInstanceId = 0;
 
             ReleaseInputLockOnClose();
-            NotebookInventoryBridge.PlayPaperTurnSound();
+            NotebookInventoryBridge.PlayNotebookCloseSound();
         }
 
         public void OnSceneUnloaded()
@@ -168,7 +175,7 @@ namespace StationeryPack.UI
             CaptureInputLockOnOpen();
             RefreshAvailableTools(force: true);
             OnPageChangedPartial();
-            NotebookInventoryBridge.PlayPaperTurnSound();
+            NotebookInventoryBridge.PlayNotebookOpenSound();
         }
 
         private void RefreshAvailableTools(bool force = false)
@@ -264,11 +271,11 @@ namespace StationeryPack.UI
         {
             if (_isTornPageMode && _activeTornPage != null)
             {
-                _saveManager.MarkTornPageDirty(_activeGearInstanceId, _activeTornPage);
+                _saveManager.MarkTornPageDirty(_activeItemGuid, _activeGearInstanceId, _activeTornPage);
             }
             else if (!_isTornPageMode && _activeNotebook != null)
             {
-                _saveManager.MarkNotebookDirty(_activeGearInstanceId, _activeNotebook);
+                _saveManager.MarkNotebookDirty(_activeItemGuid, _activeGearInstanceId, _activeNotebook);
             }
         }
 
@@ -321,9 +328,10 @@ namespace StationeryPack.UI
 
             _tearConfirmDeadline = 0f;
             ResetCanvasDragPartial();
+            NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             _isTearingPage = true;
             _tearStartTime = Time.realtimeSinceStartup;
-            NotebookInventoryBridge.PlayPaperTearSound();
+            _tearAudioId = NotebookInventoryBridge.StartPaperTearLoop();
         }
 
         private float GetTearProgress01() =>
@@ -339,6 +347,7 @@ namespace StationeryPack.UI
             }
 
             _isTearingPage = false;
+            NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             NotebookInventoryBridge.PlayGuiClick();
             ShowStatus("Вырывание страницы отменено.", 2.2f);
         }
@@ -353,6 +362,7 @@ namespace StationeryPack.UI
             if (_isTornPageMode || _activeNotebook == null || !_activeNotebook.HasPages)
             {
                 _isTearingPage = false;
+                NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
                 return;
             }
 
@@ -362,6 +372,8 @@ namespace StationeryPack.UI
             }
 
             _isTearingPage = false;
+            NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
+
             if (_activeNotebook.TryTearOutCurrentPage(out NotebookPageContent? detached))
             {
                 MarkActiveContentDirty();

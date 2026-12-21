@@ -53,14 +53,16 @@ namespace StationeryPack.Patches
             if (GearNames.IsNotebook(name))
             {
                 SaveGamePatches.SyncActiveSlotIfAvailable();
-                ModMain.Overlay.OpenNotebook(gi.m_InstanceID);
+                string guid = NotebookInventoryBridge.GetOrAssignPersistentItemGuid(gi);
+                ModMain.Overlay.OpenNotebook(gi.m_InstanceID, guid);
                 return true;
             }
 
             if (GearNames.IsTornPage(name))
             {
                 SaveGamePatches.SyncActiveSlotIfAvailable();
-                ModMain.Overlay.OpenTornPage(gi.m_InstanceID);
+                string guid = NotebookInventoryBridge.GetOrAssignPersistentItemGuid(gi);
+                ModMain.Overlay.OpenTornPage(gi.m_InstanceID, guid);
                 return true;
             }
 
@@ -73,11 +75,12 @@ namespace StationeryPack.Patches
                     return true;
                 }
 
-                int notebookId = NotebookInventoryBridge.FindFirstNotebookInstanceId();
-                if (notebookId != 0)
+                GearItem? notebook = NotebookInventoryBridge.FindFirstNotebookGearItem();
+                if (notebook != null)
                 {
                     SaveGamePatches.SyncActiveSlotIfAvailable();
-                    ModMain.Overlay.OpenNotebookWithTool(notebookId, gi.m_InstanceID);
+                    string nbGuid = NotebookInventoryBridge.GetOrAssignPersistentItemGuid(notebook);
+                    ModMain.Overlay.OpenNotebookWithTool(notebook.m_InstanceID, gi.m_InstanceID, nbGuid);
                     return true;
                 }
 
@@ -207,7 +210,8 @@ namespace StationeryPack.Patches
 
                 if (GearNames.IsNotebook(__instance.name))
                 {
-                    float kg = ModMain.SaveMgr.GetNotebookWeightKgFast(__instance.m_InstanceID);
+                    string guid = NotebookInventoryBridge.GetExistingItemGuid(__instance);
+                    float kg = ModMain.SaveMgr.GetNotebookWeightKgFast(guid, __instance.m_InstanceID);
                     GearWeightSetter.TrySetWeightKg(__instance, kg);
                 }
             }
@@ -217,10 +221,10 @@ namespace StationeryPack.Patches
         internal static class Panel_Inventory_OnEquip_Patch
         {
             private static readonly MethodInfo? GetSelectedGearItemLegacy =
-                AccessTools.Method(typeof(Panel_Inventory), "GetCurrentlySelectedGearItem", Type.EmptyTypes);
+                typeof(Panel_Inventory).GetMethod("GetCurrentlySelectedGearItem", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
 
             private static readonly MethodInfo? GetSelectedDataItemModern =
-                AccessTools.Method(typeof(Panel_Inventory), "GetCurrentlySelectedItem", Type.EmptyTypes);
+                typeof(Panel_Inventory).GetMethod("GetCurrentlySelectedItem", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
 
             private static readonly PropertyInfo? DataItemGearProp =
                 GetSelectedDataItemModern?.ReturnType.GetProperty("m_GearItem", BindingFlags.Public | BindingFlags.Instance);
@@ -307,15 +311,103 @@ namespace StationeryPack.Patches
             }
         }
 
+        private static string FormatNotebookPagesBadge(GearItem gi)
+        {
+            if (ModMain.SaveMgr == null)
+            {
+                return string.Empty;
+            }
+
+            string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
+            int pages = ModMain.SaveMgr.GetNotebookPageCountFast(guid, gi.m_InstanceID);
+            return IsRussianLanguage()
+                ? $"Страниц: {pages} / {NotebookDocument.MaxPageCount}"
+                : $"Pages: {pages} / {NotebookDocument.MaxPageCount}";
+        }
+
+        [HarmonyPatch]
+        internal static class ItemDescriptionPage_GetItemInfoString_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                MethodInfo? m = typeof(ItemDescriptionPage).GetMethod(
+                    "GetItemInfoString",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    binder: null,
+                    types: new[] { typeof(GearItem) },
+                    modifiers: null);
+                if (m != null)
+                {
+                    yield return m;
+                }
+            }
+
+            public static void Postfix(GearItem gi, ref string __result)
+            {
+                if (gi == null || ModMain.SaveMgr == null || !GearNames.IsNotebook(gi.name))
+                {
+                    return;
+                }
+
+                try
+                {
+                    __result = FormatNotebookPagesBadge(gi);
+                }
+                catch
+                {
+                    // Ignore info-string formatting errors
+                }
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class ItemDescriptionPage_UpdateGearItemDescription_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                foreach (MethodInfo m in typeof(ItemDescriptionPage).GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (m.Name == nameof(ItemDescriptionPage.UpdateGearItemDescription))
+                    {
+                        yield return m;
+                    }
+                }
+            }
+
+            public static void Postfix(ItemDescriptionPage __instance, GearItem gi)
+            {
+                if (__instance == null || gi == null || ModMain.SaveMgr == null || !GearNames.IsNotebook(gi.name))
+                {
+                    return;
+                }
+
+                try
+                {
+                    UILabel? notesLabel = __instance.m_ItemNotesLabel;
+                    if (notesLabel != null)
+                    {
+                        notesLabel.text = FormatNotebookPagesBadge(gi);
+                        notesLabel.gameObject.SetActive(true);
+                    }
+                }
+                catch
+                {
+                    // Ignore transient NGUI label access errors
+                }
+            }
+        }
+
         [HarmonyPatch]
         internal static class ItemDescriptionPage_BuildItemDescription_Patch
         {
             private static IEnumerable<MethodBase> TargetMethods()
             {
-                MethodInfo? m = AccessTools.Method(
-                    typeof(ItemDescriptionPage),
+                MethodInfo? m = typeof(ItemDescriptionPage).GetMethod(
                     "BuildItemDescription",
-                    new[] { typeof(GearItem) });
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    binder: null,
+                    types: new[] { typeof(GearItem) },
+                    modifiers: null);
                 if (m != null)
                 {
                     yield return m;
@@ -332,26 +424,20 @@ namespace StationeryPack.Patches
                 try
                 {
                     bool ru = IsRussianLanguage();
+                    string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
                     if (GearNames.IsNotebook(gi.name))
                     {
-                        int pages = ModMain.SaveMgr.GetNotebookPageCountFast(gi.m_InstanceID);
-                        string preview = ModMain.SaveMgr.GetItemPreviewFast(gi.m_InstanceID, isNotebook: true);
-
-                        string pagesLine = ru
-                            ? $"\n\nСтраниц: {pages} / {NotebookDocument.MaxPageCount}"
-                            : $"\n\nPages: {pages} / {NotebookDocument.MaxPageCount}";
-                        __result += pagesLine;
-
+                        string preview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: true);
                         if (!string.IsNullOrWhiteSpace(preview))
                         {
                             __result += ru
-                                ? $"\nЗаметка: «{preview}»"
-                                : $"\nNote: \"{preview}\"";
+                                ? $"\n\nЗаметка: «{preview}»"
+                                : $"\n\nNote: \"{preview}\"";
                         }
                     }
                     else if (GearNames.IsTornPage(gi.name))
                     {
-                        string preview = ModMain.SaveMgr.GetItemPreviewFast(gi.m_InstanceID, isNotebook: false);
+                        string preview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: false);
                         if (!string.IsNullOrWhiteSpace(preview))
                         {
                             __result += ru
@@ -374,7 +460,8 @@ namespace StationeryPack.Patches
             {
                 if (gi != null && GearNames.IsTornPage(gi.name))
                 {
-                    ModMain.SaveMgr?.MarkTornPageDestroyed(gi.m_InstanceID);
+                    string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
+                    ModMain.SaveMgr?.MarkTornPageDestroyed(guid, gi.m_InstanceID);
                 }
             }
         }
@@ -394,7 +481,8 @@ namespace StationeryPack.Patches
                     GearItem? gi = go.GetComponent<GearItem>();
                     if (gi != null && GearNames.IsTornPage(gi.name))
                     {
-                        ModMain.SaveMgr.MarkTornPageDestroyed(gi.m_InstanceID);
+                        string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
+                        ModMain.SaveMgr.MarkTornPageDestroyed(guid, gi.m_InstanceID);
                     }
                 }
                 catch

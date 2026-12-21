@@ -8,6 +8,9 @@ namespace StationeryPack.Data
     /// </summary>
     public sealed class NotebookIndexEntry
     {
+        [JsonPropertyName("guid")]
+        public string ItemGuid { get; set; } = string.Empty;
+
         [JsonPropertyName("inst")]
         public int InstanceId { get; set; }
 
@@ -29,6 +32,9 @@ namespace StationeryPack.Data
     /// </summary>
     public sealed class TornPageIndexEntry
     {
+        [JsonPropertyName("guid")]
+        public string ItemGuid { get; set; } = string.Empty;
+
         [JsonPropertyName("inst")]
         public int InstanceId { get; set; }
 
