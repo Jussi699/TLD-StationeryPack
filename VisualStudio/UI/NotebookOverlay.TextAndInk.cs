@@ -122,6 +122,15 @@ namespace StationeryPack.UI
                 return;
             }
 
+            // Prevent IMGUI toolbar buttons from hijacking Space/Return keyboard focus
+            GUIUtility.keyboardControl = 0;
+
+            if (Time.realtimeSinceStartup < _suppressTypingUntil)
+            {
+                ev.Use();
+                return;
+            }
+
             // Page navigation shortcuts in Notebook mode
             if (!_isTornPageMode)
             {
@@ -283,9 +292,15 @@ namespace StationeryPack.UI
                 return;
             }
 
-            if (!ctrl && ev.character >= ' ' && ev.character != '\u007F')
+            if (!ctrl && !ev.alt && ev.character != '\0' && !char.IsControl(ev.character))
             {
                 TryInsertTypedString(page, ev.character.ToString());
+                ev.Use();
+                return;
+            }
+
+            if (ev.keyCode != KeyCode.None)
+            {
                 ev.Use();
             }
         }

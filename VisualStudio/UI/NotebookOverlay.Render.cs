@@ -34,11 +34,15 @@ namespace StationeryPack.UI
             EnsureRenderResources();
 
             Event? ev = Event.current;
-            if (ev != null && ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Escape)
+            if (ev != null && ev.type == EventType.KeyDown)
             {
-                ev.Use();
-                Close();
-                return;
+                GUIUtility.keyboardControl = 0;
+                if (ev.keyCode == KeyCode.Escape)
+                {
+                    ev.Use();
+                    Close();
+                    return;
+                }
             }
 
             float sw = Screen.width;

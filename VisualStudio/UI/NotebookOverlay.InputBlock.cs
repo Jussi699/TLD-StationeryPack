@@ -7,7 +7,9 @@ namespace StationeryPack.UI
         private bool _hadSavedCursorState;
         private bool _prevCursorVisible;
         private CursorLockMode _prevCursorLockState;
+        private IMECompositionMode _prevImeMode = IMECompositionMode.Auto;
         private float _blockInputCooldownUntil;
+        private float _suppressTypingUntil;
         private Vector2 _lastKnownGuiMouse;
         private bool _hasKnownGuiMouse;
 
@@ -23,6 +25,19 @@ namespace StationeryPack.UI
             if (!_isOpen)
             {
                 return;
+            }
+
+            try
+            {
+                if (GameManager.GetPlayerStruggleComponent()?.InStruggle() == true)
+                {
+                    Close();
+                    return;
+                }
+            }
+            catch
+            {
+                // Ignore struggle lookup outside gameplay scenes
             }
 
             if (!Application.isFocused)
@@ -78,8 +93,11 @@ namespace StationeryPack.UI
             {
                 _prevCursorVisible = Cursor.visible;
                 _prevCursorLockState = Cursor.lockState;
+                _prevImeMode = Input.imeCompositionMode;
                 _hadSavedCursorState = true;
+                Input.imeCompositionMode = IMECompositionMode.On;
                 EnsureCursorUnlocked();
+                GameManager.GetVpFPSPlayer()?.Controller?.Stop();
             }
             catch
             {
@@ -98,6 +116,7 @@ namespace StationeryPack.UI
 
             try
             {
+                Input.imeCompositionMode = _prevImeMode;
                 bool anyMenuPanelOpen =
                     (InterfaceManager.TryGetPanel<Panel_Inventory>(out var inv) && inv != null && inv.IsEnabled()) ||
                     (InterfaceManager.TryGetPanel<Panel_Map>(out var map) && map != null && map.IsEnabled()) ||

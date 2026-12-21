@@ -1,28 +1,79 @@
 namespace StationeryPack.Patches
 {
     /// <summary>
-    /// Blocks underlying NGUI mouse/touch events and TLD keyboard/controller hotkeys while the
-    /// skeuomorphic notebook or torn-page overlay is open (including its brief post-close Esc cooldown).
+    /// Blocks underlying NGUI mouse/touch events, TLD menu hotkeys, and first-person player movement,
+    /// camera look, and gameplay actions while the notebook or torn-page overlay is open.
+    /// Targets only large, non-inlined master methods to remain safe under IL2CPP native detouring.
     /// </summary>
     internal static class OverlayInputBlockPatches
     {
         private static bool ShouldBlockInput() =>
             ModMain.Overlay is { IsBlockingGameInput: true };
 
+        private static bool IsOverlayCurrentlyOpen() =>
+            ModMain.Overlay is { IsOpen: true };
+
+        private static MethodInfo? FindMethodSafe(Type type, string name, Type[]? paramTypes = null)
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+            try
+            {
+                return paramTypes == null
+                    ? type.GetMethod(name, flags)
+                    : type.GetMethod(name, flags, binder: null, paramTypes, modifiers: null);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class OverlayActiveAndFreeze_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                MethodInfo?[] candidates =
+                {
+                    FindMethodSafe(typeof(InterfaceManager), "DetermineIfOverlayIsActiveInternal", new[] { typeof(bool) }),
+                    FindMethodSafe(typeof(vp_FPSController), "ShouldFreezeMovement", Type.EmptyTypes)
+                };
+
+                foreach (MethodInfo? method in candidates)
+                {
+                    if (method != null)
+                    {
+                        yield return method;
+                    }
+                }
+            }
+
+            public static bool Prefix(ref bool __result)
+            {
+                if (IsOverlayCurrentlyOpen())
+                {
+                    __result = true;
+                    return false;
+                }
+
+                return true;
+            }
+        }
+
         [HarmonyPatch]
         internal static class MouseAndTouchBlock_Patch
         {
             private static IEnumerable<MethodBase> TargetMethods()
             {
-                MethodBase?[] candidates =
+                MethodInfo?[] candidates =
                 {
-                    AccessTools.Method(typeof(UICamera), nameof(UICamera.ProcessMouse)),
-                    AccessTools.Method(typeof(UICamera), nameof(UICamera.ProcessTouches)),
-                    AccessTools.Method(typeof(UIDragObject), nameof(UIDragObject.OnDrag), new[] { typeof(Vector2) }),
-                    AccessTools.Method(typeof(UIDragObject), nameof(UIDragObject.OnPress), new[] { typeof(bool) })
+                    FindMethodSafe(typeof(UICamera), nameof(UICamera.ProcessMouse), Type.EmptyTypes),
+                    FindMethodSafe(typeof(UICamera), nameof(UICamera.ProcessTouches), Type.EmptyTypes),
+                    FindMethodSafe(typeof(UIDragObject), nameof(UIDragObject.OnDrag), new[] { typeof(Vector2) }),
+                    FindMethodSafe(typeof(UIDragObject), nameof(UIDragObject.OnPress), new[] { typeof(bool) })
                 };
 
-                foreach (MethodBase? method in candidates)
+                foreach (MethodInfo? method in candidates)
                 {
                     if (method != null)
                     {
@@ -35,20 +86,23 @@ namespace StationeryPack.Patches
         }
 
         [HarmonyPatch]
-        internal static class KeyboardVoidDispatchBlock_Patch
+        internal static class GameplayAndMenuVoidBlock_Patch
         {
             private static IEnumerable<MethodBase> TargetMethods()
             {
-                MethodBase?[] candidates =
+                MethodInfo?[] candidates =
                 {
-                    AccessTools.Method(typeof(UICamera), nameof(UICamera.ProcessOthers)),
-                    AccessTools.Method(typeof(InputManager), nameof(InputManager.ProcessInput), new[] { typeof(MonoBehaviour) }),
-                    AccessTools.Method(typeof(InputManager), nameof(InputManager.MaybeClosePanelDueToHotkey)),
-                    AccessTools.Method(typeof(Panel_Inventory), nameof(Panel_Inventory.OnBack)),
-                    AccessTools.Method(typeof(Panel_Map), nameof(Panel_Map.OnCancel))
+                    FindMethodSafe(typeof(UICamera), nameof(UICamera.ProcessOthers), Type.EmptyTypes),
+                    FindMethodSafe(typeof(InputManager), nameof(InputManager.Process), new[] { typeof(MonoBehaviour) }),
+                    FindMethodSafe(typeof(InputManager), nameof(InputManager.ProcessInput), new[] { typeof(MonoBehaviour) }),
+                    FindMethodSafe(typeof(InputManager), nameof(InputManager.MaybeClosePanelDueToHotkey)),
+                    FindMethodSafe(typeof(InputManager), "OpenRadialMenu", Type.EmptyTypes),
+                    FindMethodSafe(typeof(vp_FPSPlayer), "Update", Type.EmptyTypes),
+                    FindMethodSafe(typeof(Panel_Inventory), nameof(Panel_Inventory.OnBack), Type.EmptyTypes),
+                    FindMethodSafe(typeof(Panel_Map), nameof(Panel_Map.OnCancel), Type.EmptyTypes)
                 };
 
-                foreach (MethodBase? method in candidates)
+                foreach (MethodInfo? method in candidates)
                 {
                     if (method != null)
                     {
@@ -116,7 +170,7 @@ namespace StationeryPack.Patches
 
                 foreach (string name in contextBoolMethods)
                 {
-                    MethodInfo? m = AccessTools.Method(typeof(InputManager), name, new[] { typeof(MonoBehaviour) });
+                    MethodInfo? m = FindMethodSafe(typeof(InputManager), name, new[] { typeof(MonoBehaviour) });
                     if (m != null)
                     {
                         yield return m;
@@ -125,14 +179,14 @@ namespace StationeryPack.Patches
 
                 foreach (string name in parameterlessInputManagerBools)
                 {
-                    MethodInfo? m = AccessTools.Method(typeof(InputManager), name, Type.EmptyTypes);
+                    MethodInfo? m = FindMethodSafe(typeof(InputManager), name, Type.EmptyTypes);
                     if (m != null)
                     {
                         yield return m;
                     }
                 }
 
-                MethodInfo? keyDown = AccessTools.Method(
+                MethodInfo? keyDown = FindMethodSafe(
                     typeof(InputManager),
                     nameof(InputManager.GetKeyDown),
                     new[] { typeof(MonoBehaviour), typeof(KeyCode) });
@@ -143,7 +197,7 @@ namespace StationeryPack.Patches
 
                 foreach (string name in rewiredBools)
                 {
-                    MethodInfo? m = AccessTools.Method(typeof(InputSystemRewired), name, Type.EmptyTypes);
+                    MethodInfo? m = FindMethodSafe(typeof(InputSystemRewired), name, Type.EmptyTypes);
                     if (m != null)
                     {
                         yield return m;
@@ -164,19 +218,20 @@ namespace StationeryPack.Patches
         }
 
         [HarmonyPatch]
-        internal static class MenuNavigationVectorBlock_Patch
+        internal static class CameraAndNavigationVectorBlock_Patch
         {
             private static IEnumerable<MethodBase> TargetMethods()
             {
-                MethodBase?[] candidates =
+                MethodInfo?[] candidates =
                 {
-                    AccessTools.Method(typeof(InputManager), nameof(InputManager.GetMenuNavigationPrimary), new[] { typeof(MonoBehaviour) }),
-                    AccessTools.Method(typeof(InputManager), nameof(InputManager.GetMenuNavigationSecondary), new[] { typeof(MonoBehaviour) }),
-                    AccessTools.Method(typeof(InputSystemRewired), nameof(InputSystemRewired.GetMenuNavigationPrimary), Type.EmptyTypes),
-                    AccessTools.Method(typeof(InputSystemRewired), nameof(InputSystemRewired.GetMenuNavigationSecondary), Type.EmptyTypes)
+                    FindMethodSafe(typeof(vp_FPSCamera), "GetMouseDelta", Type.EmptyTypes),
+                    FindMethodSafe(typeof(InputManager), nameof(InputManager.GetMenuNavigationPrimary), new[] { typeof(MonoBehaviour) }),
+                    FindMethodSafe(typeof(InputManager), nameof(InputManager.GetMenuNavigationSecondary), new[] { typeof(MonoBehaviour) }),
+                    FindMethodSafe(typeof(InputSystemRewired), nameof(InputSystemRewired.GetMenuNavigationPrimary), Type.EmptyTypes),
+                    FindMethodSafe(typeof(InputSystemRewired), nameof(InputSystemRewired.GetMenuNavigationSecondary), Type.EmptyTypes)
                 };
 
-                foreach (MethodBase? method in candidates)
+                foreach (MethodInfo? method in candidates)
                 {
                     if (method != null)
                     {

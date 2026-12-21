@@ -113,6 +113,7 @@ namespace StationeryPack.UI
             }
 
             OpenNotebook(nbId);
+            _suppressTypingUntil = Time.realtimeSinceStartup + 0.14f;
             return true;
         }
 
