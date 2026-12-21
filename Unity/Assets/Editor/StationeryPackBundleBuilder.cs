@@ -220,7 +220,17 @@ public static class StationeryPackBundleBuilder
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
 
-        // Step 4: Build Uncompressed AssetBundle for StandaloneWindows64
+        string unityVer = Application.unityVersion;
+        if (!unityVer.StartsWith("6000.0.", StringComparison.Ordinal) &&
+            !unityVer.StartsWith("2021.3.", StringComparison.Ordinal) &&
+            !unityVer.StartsWith("2022.3.", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Incompatible Unity Editor '{unityVer}'. The Long Dark 2.61 runs Unity 6000.0.60f1 (UnityFS v8 / SerializedFile v22). " +
+                "Build with Unity 6000.0.60f1 (or 6000.0.x LTS / 2021.3 / 2022.3) so TLD can load the AssetBundle.");
+        }
+
+        // Step 4: Build LZ4 ChunkBasedCompression AssetBundle for StandaloneWindows64
         string tempBuildDir = Path.Combine(projectRoot, "TempBundleOut");
         if (Directory.Exists(tempBuildDir))
         {
@@ -243,7 +253,7 @@ public static class StationeryPackBundleBuilder
         AssetBundleManifest manifest = BuildPipeline.BuildAssetBundles(
             tempBuildDir,
             new[] { buildDef },
-            BuildAssetBundleOptions.UncompressedAssetBundle | BuildAssetBundleOptions.ForceRebuildAssetBundle,
+            BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.ForceRebuildAssetBundle,
             BuildTarget.StandaloneWindows64);
 
         if (manifest == null)
@@ -253,10 +263,6 @@ public static class StationeryPackBundleBuilder
 
         string rawBundlePath = Path.Combine(tempBuildDir, "stationerypack_assets_all_raw.bundle");
         byte[] bundleBytes = File.ReadAllBytes(rawBundlePath);
-
-        // Normalize 10-byte Unity 6 minor tag "6000.7.0f1" -> "6000.0.0f1" so TLD (6000.0.60f1) accepts the bundle version
-        int patchedCount = PatchFixedLengthAscii(bundleBytes, "6000.7.0f1", "6000.0.0f1");
-        Debug.Log($"[StationeryPack] Normalized {patchedCount} Unity version header tags to 6000.0.0f1.");
 
         string md5Hex;
         using (MD5 md5 = MD5.Create())
@@ -337,37 +343,6 @@ public static class StationeryPackBundleBuilder
         ti.SaveAndReimport();
     }
 
-    private static int PatchFixedLengthAscii(byte[] data, string from, string to)
-    {
-        byte[] pat = Encoding.ASCII.GetBytes(from);
-        byte[] rep = Encoding.ASCII.GetBytes(to);
-        if (pat.Length != rep.Length)
-        {
-            throw new ArgumentException("Replacement ASCII tag must have identical byte length.");
-        }
-
-        int count = 0;
-        for (int i = 0; i <= data.Length - pat.Length; i++)
-        {
-            bool match = true;
-            for (int j = 0; j < pat.Length; j++)
-            {
-                if (data[i + j] != pat[j])
-                {
-                    match = false;
-                    break;
-                }
-            }
-            if (match)
-            {
-                Buffer.BlockCopy(rep, 0, data, i, rep.Length);
-                count++;
-                i += pat.Length - 1;
-            }
-        }
-        return count;
-    }
-
     private static string BuildAddressablesCatalogJson(
         string bundleFileName,
         string bundleHashHex,
@@ -394,7 +369,7 @@ public static class StationeryPackBundleBuilder
         const int depHashConst = 1094706531;
         var keyOffsets = new List<int>();
         var bucketEntries = new List<int[]>();
-        var primaryKeyOffsets = new int[assets.Length + 1];
+        var primaryKeyIndices = new int[assets.Length + 1];
 
         using var keyMs = new MemoryStream();
         using var keyBw = new BinaryWriter(keyMs);
@@ -412,10 +387,11 @@ public static class StationeryPackBundleBuilder
         }
 
         // Key 0: bundle key
+        int bundleKeyIdx = keyOffsets.Count;
         int bundleKeyOff = WriteAsciiStringKey(bundleFileName);
         keyOffsets.Add(bundleKeyOff);
         bucketEntries.Add(new[] { 0 });
-        primaryKeyOffsets[0] = bundleKeyOff;
+        primaryKeyIndices[0] = bundleKeyIdx;
 
         for (int i = 0; i < assets.Length; i++)
         {
@@ -428,10 +404,11 @@ public static class StationeryPackBundleBuilder
             }
             string lowerKey = exactKey.ToLowerInvariant();
 
+            int exactKeyIdx = keyOffsets.Count;
             int exactOff = WriteAsciiStringKey(exactKey);
             keyOffsets.Add(exactOff);
             bucketEntries.Add(new[] { entryIdx });
-            primaryKeyOffsets[entryIdx] = exactOff;
+            primaryKeyIndices[entryIdx] = exactKeyIdx;
 
             int guidOff = WriteAsciiStringKey(guid);
             keyOffsets.Add(guidOff);
@@ -465,7 +442,7 @@ public static class StationeryPackBundleBuilder
         }
 
         // EntryData (7 x int32 = 28 bytes per entry)
-        // [internalId, providerIndex, dependencyKeyIndex, depHash, dataIndex, primaryKeyOffset, resourceTypeIndex]
+        // [internalId, providerIndex, dependencyKeyIndex, depHash, dataIndex, primaryKeyIndex, resourceTypeIndex]
         using var entryMs = new MemoryStream();
         using var entryBw = new BinaryWriter(entryMs);
         int numEntries = assets.Length + 1;
@@ -477,7 +454,7 @@ public static class StationeryPackBundleBuilder
         entryBw.Write(-1);                  // depKeyIdx = -1
         entryBw.Write(0);                   // depHash = 0
         entryBw.Write(0);                   // dataIdx = 0 (offset in ExtraData)
-        entryBw.Write(primaryKeyOffsets[0]);
+        entryBw.Write(primaryKeyIndices[0]);
         entryBw.Write(0);                   // resType = 0 (IAssetBundleResource)
 
         for (int i = 0; i < assets.Length; i++)
@@ -489,7 +466,7 @@ public static class StationeryPackBundleBuilder
             entryBw.Write(depBucketIdx);    // points to dependency bucket -> [0]
             entryBw.Write(depHashConst);
             entryBw.Write(-1);              // no extra data
-            entryBw.Write(primaryKeyOffsets[entryIdx]);
+            entryBw.Write(primaryKeyIndices[entryIdx]);
             entryBw.Write(resType);
         }
 

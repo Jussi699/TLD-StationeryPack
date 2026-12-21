@@ -425,6 +425,7 @@ Unity/[Pp]roject[Ss]ettings/
 Unity/[Pp]ackages/packages-lock.json
 Unity/*.csproj
 Unity/*.sln
+Unity/.vsconfig
 Unity/**/*.meta
 Unity/[Aa]ssets/[Mm]odels*
 Unity/[Aa]ssets/[Mm]odel[Tt]extures*
