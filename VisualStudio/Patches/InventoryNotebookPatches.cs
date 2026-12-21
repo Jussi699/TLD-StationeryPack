@@ -66,6 +66,11 @@ namespace StationeryPack.Patches
                 return true;
             }
 
+            if (GearNames.IsPencil(name))
+            {
+                return CharcoalSurveyPatches.TryStartPencilMapSurvey(gi);
+            }
+
             if (GearNames.IsPen(name))
             {
                 if (gi.GetNormalizedCondition() <= 0.001f)
