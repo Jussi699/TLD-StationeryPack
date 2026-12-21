@@ -16,6 +16,8 @@ namespace StationeryPack.Patches
         private const float SurveyGameMinutes = 15.0f;
         private const float SurveyExtendedVisibilityHours = 1.0f;
 
+        private static bool s_PencilSurveyInProgress;
+
         /// <summary>
         /// Validates environment/visibility and launches a native TLD survey progress bar for a pencil.
         /// Returns <c>true</c> if <paramref name="pencil"/> is a StationeryPack pencil and was handled.
@@ -109,6 +111,7 @@ namespace StationeryPack.Patches
 
                 OnExitDelegate onExit = (Action<bool, bool, float>)((bool success, bool playerCancel, float _) =>
                 {
+                    s_PencilSurveyInProgress = false;
                     if (!success || playerCancel)
                     {
                         return;
@@ -117,6 +120,7 @@ namespace StationeryPack.Patches
                     CompletePencilSurvey(pencilInstanceId);
                 });
 
+                s_PencilSurveyInProgress = true;
                 progressBar.Launch(
                     label,
                     SurveyRealSeconds,
@@ -128,13 +132,47 @@ namespace StationeryPack.Patches
                     skipRestoreInHands: false,
                     onExit);
 
+                ApplyCompassIconIfActive();
                 return true;
             }
             catch (Exception ex)
             {
+                s_PencilSurveyInProgress = false;
                 MelonLogger.Error($"[{BuildInfo.Name}] Failed to start pencil map survey: {ex.Message}");
                 NotebookInventoryBridge.PlayGuiError();
                 return true;
+            }
+        }
+
+        private static void ApplyCompassIconIfActive()
+        {
+            if (!s_PencilSurveyInProgress)
+            {
+                return;
+            }
+
+            try
+            {
+                if (InterfaceManager.TryGetPanel<Panel_HUD>(out Panel_HUD? hud) && hud?.m_AccelTimePopup != null)
+                {
+                    ApplyCompassIcon(hud.m_AccelTimePopup);
+                }
+            }
+            catch
+            {
+                // Ignore transient HUD lookup errors
+            }
+        }
+
+        private static void ApplyCompassIcon(AccelTimePopup popup)
+        {
+            string? compassSprite = popup.m_IconNameMappingLocalArea;
+            UISprite? actionSprite = popup.m_Sprite_Action;
+            if (actionSprite != null &&
+                !string.IsNullOrEmpty(compassSprite) &&
+                actionSprite.spriteName != compassSprite)
+            {
+                actionSprite.spriteName = compassSprite;
             }
         }
 
@@ -175,6 +213,36 @@ namespace StationeryPack.Patches
             catch (Exception ex)
             {
                 MelonLogger.Error($"[{BuildInfo.Name}] Failed to complete pencil map survey: {ex.Message}");
+            }
+        }
+
+        [HarmonyPatch(typeof(AccelTimePopup), nameof(AccelTimePopup.SetActive))]
+        internal static class AccelTimePopup_SetActive_PencilSurveyIcon_Patch
+        {
+            public static void Postfix(AccelTimePopup __instance, bool active)
+            {
+                if (!active)
+                {
+                    s_PencilSurveyInProgress = false;
+                    return;
+                }
+
+                if (s_PencilSurveyInProgress && __instance != null)
+                {
+                    ApplyCompassIcon(__instance);
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(AccelTimePopup), nameof(AccelTimePopup.Update))]
+        internal static class AccelTimePopup_Update_PencilSurveyIcon_Patch
+        {
+            public static void Postfix(AccelTimePopup __instance)
+            {
+                if (s_PencilSurveyInProgress && __instance != null && __instance.m_Active)
+                {
+                    ApplyCompassIcon(__instance);
+                }
             }
         }
 
