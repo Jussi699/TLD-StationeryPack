@@ -19,12 +19,14 @@ namespace StationeryPack.UI
         private Texture2D? _btnNormalTex;
         private Texture2D? _btnActiveTex;
         private Texture2D? _btnDangerTex;
+        private Texture2D? _btnDangerConfirmTex;
 
         private GUIStyle? _titleStyle;
         private GUIStyle? _statusStyle;
         private GUIStyle? _btnStyle;
         private GUIStyle? _btnActiveStyle;
         private GUIStyle? _btnDangerStyle;
+        private GUIStyle? _btnDangerConfirmStyle;
         private GUIStyle? _pageInfoStyle;
         private GUIStyle? _progressLabelStyle;
         private bool _stylesValid;
@@ -423,7 +425,7 @@ namespace StationeryPack.UI
                 rightX -= tearW + 8f;
 
                 GUI.enabled = prevEnabled && _activeNotebook.HasPages;
-                if (GUI.Button(new Rect(rightX, rect.y + 9f, tearW, 30f), tearLabel, confirmingTear ? _btnDangerStyle : _btnStyle))
+                if (GUI.Button(new Rect(rightX, rect.y + 9f, tearW, 30f), tearLabel, confirmingTear ? _btnDangerConfirmStyle : _btnDangerStyle))
                 {
                     HandleTearPageClicked();
                 }
@@ -514,7 +516,8 @@ namespace StationeryPack.UI
             _progressFillTex ??= MakeSolidTex(new Color(0.84f, 0.74f, 0.46f, 1f));
             _btnNormalTex ??= MakeSolidTex(new Color(0.22f, 0.23f, 0.26f, 1f));
             _btnActiveTex ??= MakeSolidTex(new Color(0.25f, 0.44f, 0.34f, 1f));
-            _btnDangerTex ??= MakeSolidTex(new Color(0.58f, 0.18f, 0.18f, 1f));
+            _btnDangerTex ??= MakeSolidTex(new Color(0.50f, 0.17f, 0.17f, 1f));
+            _btnDangerConfirmTex ??= MakeSolidTex(new Color(0.72f, 0.19f, 0.19f, 1f));
             _paperTex ??= MakePaperBaseTexture(128, 128);
             _paperRuleTex ??= MakeSolidTex(new Color(0.72f, 0.77f, 0.81f, 0.92f));
             _paperMarginTex ??= MakeSolidTex(new Color(0.82f, 0.55f, 0.53f, 0.94f));
@@ -558,7 +561,8 @@ namespace StationeryPack.UI
 
             _btnStyle = MakeButtonStyle(_btnNormalTex, new Color(0.90f, 0.90f, 0.92f));
             _btnActiveStyle = MakeButtonStyle(_btnActiveTex, Color.white);
-            _btnDangerStyle = MakeButtonStyle(_btnDangerTex, Color.white);
+            _btnDangerStyle = MakeButtonStyle(_btnDangerTex, new Color(0.96f, 0.92f, 0.92f));
+            _btnDangerConfirmStyle = MakeButtonStyle(_btnDangerConfirmTex, Color.white);
             _stylesValid = true;
         }
 
@@ -708,6 +712,7 @@ namespace StationeryPack.UI
             DestroyTex(ref _btnNormalTex);
             DestroyTex(ref _btnActiveTex);
             DestroyTex(ref _btnDangerTex);
+            DestroyTex(ref _btnDangerConfirmTex);
             DisposeCanvasPartial();
             _stylesValid = false;
         }
