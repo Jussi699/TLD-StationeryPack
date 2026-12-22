@@ -37,6 +37,101 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
+        /// Moves <see cref="CaretIndex"/> directly to <paramref name="targetIndex"/> clamped within visible lines.
+        /// </summary>
+        public void SetCaretIndex(NotebookPageContent? page, int targetIndex, int maxVisibleLines)
+        {
+            if (page == null)
+            {
+                CaretIndex = 0;
+                return;
+            }
+
+            int maxIndex = NotebookPageBounds.GetMaxCaretIndexForVisibleLines(page.GetPlainText(), maxVisibleLines);
+            CaretIndex = Math.Clamp(targetIndex, 0, maxIndex);
+        }
+
+        /// <summary>
+        /// Extends <paramref name="page"/> with trailing <c>\n</c> line breaks so <paramref name="targetLineIndex"/>
+        /// exists (clamped to <paramref name="maxVisibleLines"/>) and positions the caret at the start of that line.
+        /// Returns the number of newlines appended.
+        /// </summary>
+        public int EnsureLineAndMoveCaret(
+            NotebookPageContent page,
+            int targetLineIndex,
+            int maxVisibleLines,
+            InkColor inkColor)
+        {
+            int safeMaxLines = Math.Max(1, maxVisibleLines);
+            int clampedTarget = Math.Clamp(targetLineIndex, 0, safeMaxLines - 1);
+            string plain = page.GetPlainText();
+            int existingLines = NotebookPageBounds.CountLines(plain);
+
+            if (clampedTarget < existingLines)
+            {
+                return 0;
+            }
+
+            int toAdd = clampedTarget - (existingLines - 1);
+            page.AppendText(new string('\n', toAdd), inkColor, WritingInstrumentKind.Pencil);
+            CaretIndex = GetTotalLength(page);
+            return toAdd;
+        }
+
+        /// <summary>
+        /// Removes uncommitted trailing empty <c>\n</c> characters from the end of <paramref name="page"/>
+        /// beyond <paramref name="keepThroughLineIndex"/> without touching any non-newline content.
+        /// </summary>
+        public int TrimTrailingEmptyLines(NotebookPageContent page, int keepThroughLineIndex)
+        {
+            string plain = page.GetPlainText();
+            if (string.IsNullOrEmpty(plain))
+            {
+                return 0;
+            }
+
+            int totalLines = NotebookPageBounds.CountLines(plain);
+            int targetLines = Math.Max(1, keepThroughLineIndex + 1);
+            int removable = 0;
+
+            for (int i = plain.Length - 1; i >= 0 && totalLines - removable > targetLines; i--)
+            {
+                if (plain[i] == '\n')
+                {
+                    removable++;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            if (removable <= 0)
+            {
+                return 0;
+            }
+
+            int remainingToTrim = removable;
+            for (int i = page.TextRuns.Count - 1; i >= 0 && remainingToTrim > 0; i--)
+            {
+                NotebookTextRun run = page.TextRuns[i];
+                if (run.Text.Length <= remainingToTrim)
+                {
+                    remainingToTrim -= run.Text.Length;
+                    page.TextRuns.RemoveAt(i);
+                }
+                else
+                {
+                    run.Text = run.Text[..^remainingToTrim];
+                    remainingToTrim = 0;
+                }
+            }
+
+            ClampTo(page);
+            return removable;
+        }
+
+        /// <summary>
         /// Inserts text at <see cref="CaretIndex"/> using the active pigment and instrument, coalescing adjacent compatible runs.
         /// </summary>
         public void InsertAtCaret(

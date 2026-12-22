@@ -271,5 +271,101 @@ namespace StationeryPack.Core
 
             return measureLineWidth(string.Concat(prevLine, nextLine)) <= maxLineWidth;
         }
+
+        /// <summary>
+        /// Resolves the closest character boundary index in <paramref name="plainText"/> for a mouse click
+        /// at <c>(localTextX, localTextY)</c> relative to the top-left corner of the page's text rect.
+        /// </summary>
+        public static int ResolveCaretIndexAtPoint(
+            string? plainText,
+            float localTextX,
+            float localTextY,
+            in RuledPaperLayout layout,
+            Func<string, float> measureLineWidth)
+        {
+            if (string.IsNullOrEmpty(plainText))
+            {
+                return 0;
+            }
+
+            int maxVisibleLines = Math.Max(1, layout.VisibleLineCount);
+            float linePitch = MathF.Max(1f, layout.LinePitch);
+            int clickedLine = Math.Clamp((int)MathF.Floor(localTextY / linePitch), 0, maxVisibleLines - 1);
+
+            // Walk logical lines to find the target line span (or the final visible line if clicked below text)
+            int lineIdx = 0;
+            int lineStart = 0;
+            int lineEnd = plainText.Length;
+            bool reachedExactLine = false;
+
+            for (int i = 0; i <= plainText.Length; i++)
+            {
+                bool atBreak = i == plainText.Length || plainText[i] == '\n';
+                if (!atBreak)
+                {
+                    continue;
+                }
+
+                lineEnd = i;
+                if (lineIdx == clickedLine)
+                {
+                    reachedExactLine = true;
+                    break;
+                }
+
+                if (i == plainText.Length || lineIdx + 1 >= maxVisibleLines)
+                {
+                    // Clicked below the last typed (or last visible) line: place caret at end of that line
+                    return lineEnd;
+                }
+
+                lineIdx++;
+                lineStart = i + 1;
+            }
+
+            if (!reachedExactLine)
+            {
+                return lineEnd;
+            }
+
+            if (localTextX <= 0f || lineStart >= lineEnd)
+            {
+                return lineStart;
+            }
+
+            string lineText = plainText[lineStart..lineEnd];
+            float fullWidth = measureLineWidth(lineText);
+            if (localTextX >= fullWidth)
+            {
+                return lineEnd;
+            }
+
+            // Binary search for the largest prefix whose width is <= localTextX
+            int lo = 0;
+            int hi = lineText.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                float w = measureLineWidth(lineText[..mid]);
+                if (w <= localTextX)
+                {
+                    lo = mid;
+                }
+                else
+                {
+                    hi = mid - 1;
+                }
+            }
+
+            if (lo >= lineText.Length)
+            {
+                return lineEnd;
+            }
+
+            float leftEdge = lo == 0 ? 0f : measureLineWidth(lineText[..lo]);
+            float rightEdge = measureLineWidth(lineText[..(lo + 1)]);
+            float glyphMid = (leftEdge + rightEdge) * 0.5f;
+            return localTextX >= glyphMid ? lineStart + lo + 1 : lineStart + lo;
+        }
     }
 }

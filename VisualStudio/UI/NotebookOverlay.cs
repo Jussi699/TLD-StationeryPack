@@ -324,6 +324,7 @@ namespace StationeryPack.UI
             }
 
             CloseActiveDropdown();
+            TrimUncommittedClickPaddingPartial();
             ResetCanvasDragPartial();
             if (_activeNotebook.GoToPage(_activeNotebook.CurrentPageIndex + delta))
             {
@@ -592,6 +593,7 @@ namespace StationeryPack.UI
 
         partial void OnPageChangedPartial();
         partial void OnOverlayClosedPartial();
+        partial void TrimUncommittedClickPaddingPartial();
         partial void ResetCanvasDragPartial();
         partial void UpdateTextAndInkInputPartial();
         partial void RenderPageCanvasAndTextPartial(Rect pageRect);

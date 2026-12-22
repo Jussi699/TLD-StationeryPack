@@ -19,10 +19,13 @@ namespace StationeryPack.UI
         private float _cachedSingleLineHeight;
         private float _cachedLinePitch;
         private float _cachedCaretReserveWidth = 8f;
+        private float _cachedCaretGlyphWidth = 4f;
         private bool _lineMetricsMeasured;
         private string _cachedRichMarkup = string.Empty;
         private bool _markupDirty = true;
         private bool _lastCaretBlinkState;
+        private float _caretBlinkPhaseOrigin;
+        private bool _hasUncommittedClickPadding;
 
         private InkStroke? _activeStroke;
         private PagePoint _strikeStartPoint;
@@ -33,6 +36,7 @@ namespace StationeryPack.UI
 
         partial void OnPageChangedPartial()
         {
+            _hasUncommittedClickPadding = false;
             NotebookPageContent? page = ActivePage;
             _textCursor.ResetToEnd(page);
             _canvasBuffer.RebuildFromPage(page);
@@ -41,7 +45,25 @@ namespace StationeryPack.UI
 
         partial void OnOverlayClosedPartial()
         {
+            TrimUncommittedClickPaddingIfAny(ActivePage, keepThroughLine: 0);
             FlushPendingTypingWear();
+        }
+
+        partial void TrimUncommittedClickPaddingPartial()
+        {
+            TrimUncommittedClickPaddingIfAny(ActivePage, keepThroughLine: 0);
+        }
+
+        private void TrimUncommittedClickPaddingIfAny(NotebookPageContent? page, int keepThroughLine)
+        {
+            if (!_hasUncommittedClickPadding || page == null)
+            {
+                return;
+            }
+
+            _textCursor.TrimTrailingEmptyLines(page, keepThroughLine);
+            _hasUncommittedClickPadding = false;
+            _markupDirty = true;
         }
 
         partial void ResetCanvasDragPartial()
@@ -61,9 +83,20 @@ namespace StationeryPack.UI
             _erasedPenDuringCurrentDrag = false;
         }
 
+        private void ResetCaretBlinkVisible()
+        {
+            _caretBlinkPhaseOrigin = Time.realtimeSinceStartup;
+            if (!_lastCaretBlinkState)
+            {
+                _lastCaretBlinkState = true;
+                _markupDirty = true;
+            }
+        }
+
         partial void UpdateTextAndInkInputPartial()
         {
-            bool blink = ((int)(Time.realtimeSinceStartup * 2f) & 1) == 0 && _activeTool == NotebookEditTool.WriteText;
+            float elapsed = Mathf.Max(0f, Time.realtimeSinceStartup - _caretBlinkPhaseOrigin);
+            bool blink = ((int)(elapsed * 2f) & 1) == 0 && _activeTool == NotebookEditTool.WriteText;
             if (blink != _lastCaretBlinkState)
             {
                 _lastCaretBlinkState = blink;
@@ -97,6 +130,13 @@ namespace StationeryPack.UI
             // Draw pixel-sharp horizontal rules and vertical margin aligned with the active font's exact line pitch
             RenderPaperRuleGrid(pageRect, paperLayout);
 
+            // Inner ruled margin area aligned 1:1 with the rendered horizontal paper lines
+            Rect textRect = new(
+                Mathf.Round(pageRect.x + paperLayout.TextLeftOffset),
+                Mathf.Round(pageRect.y + paperLayout.TextTopOffset),
+                paperLayout.TextWidth,
+                paperLayout.TextHeight);
+
             int prevCaret = _textCursor.CaretIndex;
             _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
             if (_textCursor.CaretIndex != prevCaret)
@@ -107,7 +147,7 @@ namespace StationeryPack.UI
             if (!IsActionInProgress && !IsAnyDropdownOpen)
             {
                 HandlePageKeyboardEvents(page, paperLayout);
-                HandlePageMouseEvents(page, pageRect);
+                HandlePageMouseEvents(page, pageRect, textRect, paperLayout);
             }
 
             if (_markupDirty)
@@ -116,13 +156,6 @@ namespace StationeryPack.UI
                 _cachedRichMarkup = _textCursor.BuildRichTextMarkup(page, showCaret);
                 _markupDirty = false;
             }
-
-            // Inner ruled margin area aligned 1:1 with the rendered horizontal paper lines
-            Rect textRect = new(
-                Mathf.Round(pageRect.x + paperLayout.TextLeftOffset),
-                Mathf.Round(pageRect.y + paperLayout.TextTopOffset),
-                paperLayout.TextWidth,
-                paperLayout.TextHeight);
 
             GUI.Label(textRect, _cachedRichMarkup, _richPageTextStyle);
 
@@ -207,18 +240,21 @@ namespace StationeryPack.UI
                 case KeyCode.LeftArrow:
                     _textCursor.MoveHorizontal(page, -1);
                     _textCursor.ClampToVisibleLines(page, maxVisibleLines);
+                    ResetCaretBlinkVisible();
                     _markupDirty = true;
                     ev.Use();
                     return;
                 case KeyCode.RightArrow:
                     _textCursor.MoveHorizontal(page, 1);
                     _textCursor.ClampToVisibleLines(page, maxVisibleLines);
+                    ResetCaretBlinkVisible();
                     _markupDirty = true;
                     ev.Use();
                     return;
                 case KeyCode.UpArrow:
                     _textCursor.MoveVertical(page, -1);
                     _textCursor.ClampToVisibleLines(page, maxVisibleLines);
+                    ResetCaretBlinkVisible();
                     _markupDirty = true;
                     ev.Use();
                     return;
@@ -227,6 +263,7 @@ namespace StationeryPack.UI
                     {
                         _textCursor.MoveVertical(page, 1);
                         _textCursor.ClampToVisibleLines(page, maxVisibleLines);
+                        ResetCaretBlinkVisible();
                         _markupDirty = true;
                     }
                     ev.Use();
@@ -234,12 +271,14 @@ namespace StationeryPack.UI
                 case KeyCode.Home:
                     _textCursor.MoveToLineStart(page);
                     _textCursor.ClampToVisibleLines(page, maxVisibleLines);
+                    ResetCaretBlinkVisible();
                     _markupDirty = true;
                     ev.Use();
                     return;
                 case KeyCode.End:
                     _textCursor.MoveToLineEnd(page);
                     _textCursor.ClampToVisibleLines(page, maxVisibleLines);
+                    ResetCaretBlinkVisible();
                     _markupDirty = true;
                     ev.Use();
                     return;
@@ -307,6 +346,7 @@ namespace StationeryPack.UI
 
                 if (ok)
                 {
+                    _hasUncommittedClickPadding = false;
                     if (perm.RequiresInventoryItem && perm.UsedToolInstanceId != 0)
                     {
                         float cost = erasedPen ? perm.ConditionCostOnPen : perm.ConditionCostOnPencil;
@@ -376,7 +416,11 @@ namespace StationeryPack.UI
             }
         }
 
-        private void HandlePageMouseEvents(NotebookPageContent page, Rect pageRect)
+        private void HandlePageMouseEvents(
+            NotebookPageContent page,
+            Rect pageRect,
+            Rect textRect,
+            in RuledPaperLayout paperLayout)
         {
             Event? ev = Event.current;
             if (ev == null)
@@ -409,6 +453,13 @@ namespace StationeryPack.UI
             {
                 BrushThickness = Mathf.Clamp(BrushThickness - ev.delta.y * 0.35f, 1.5f, 8.0f);
                 ShowStatus($"Толщина линии/ластика: {BrushThickness:0.0}", 1.5f);
+                ev.Use();
+                return;
+            }
+
+            if (ev.type == EventType.MouseDown && ev.button == 0 && _activeTool == NotebookEditTool.WriteText)
+            {
+                PlaceCaretAtMousePosition(page, textRect, paperLayout, ev.mousePosition);
                 ev.Use();
                 return;
             }
@@ -494,10 +545,12 @@ namespace StationeryPack.UI
 
             if (!string.IsNullOrEmpty(filtered))
             {
+                _hasUncommittedClickPadding = false;
                 _textCursor.InsertAtCaret(page, filtered, _activeInkColor, instKind);
                 _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
                 RegisterTypedCharactersWear(writer, filtered.Length);
                 MarkActiveContentDirty();
+                ResetCaretBlinkVisible();
                 _markupDirty = true;
             }
 
@@ -513,6 +566,70 @@ namespace StationeryPack.UI
             {
                 ShowStatus("Достигнут правый край строки (Enter — новая строка).", 1.5f);
             }
+        }
+
+        private void PlaceCaretAtMousePosition(
+            NotebookPageContent page,
+            Rect textRect,
+            in RuledPaperLayout paperLayout,
+            Vector2 mousePos)
+        {
+            float localX = mousePos.x - textRect.x;
+            float localY = mousePos.y - textRect.y;
+
+            int maxVisibleLines = Math.Max(1, paperLayout.VisibleLineCount);
+            int clickedLine = Math.Clamp(
+                (int)MathF.Floor(localY / MathF.Max(1f, paperLayout.LinePitch)),
+                0,
+                maxVisibleLines - 1);
+
+            // Clean up any previous click-added blank lines below the newly clicked row
+            if (_hasUncommittedClickPadding)
+            {
+                _textCursor.TrimTrailingEmptyLines(page, clickedLine);
+            }
+
+            string plain = page.GetPlainText();
+            int existingLines = NotebookPageBounds.CountLines(plain);
+
+            if (clickedLine >= existingLines)
+            {
+                int added = _textCursor.EnsureLineAndMoveCaret(page, clickedLine, maxVisibleLines, _activeInkColor);
+                if (added > 0)
+                {
+                    _hasUncommittedClickPadding = true;
+                }
+                ResetCaretBlinkVisible();
+                _markupDirty = true;
+                return;
+            }
+
+            // Compensate for the inline blinking '|' width when clicking right of the visible caret on the same line
+            if (_lastCaretBlinkState && plain.Length > 0 && _cachedCaretGlyphWidth > 0.5f)
+            {
+                int currentLine = NotebookPageBounds.GetLineIndexAt(plain, _textCursor.CaretIndex);
+                if (clickedLine == currentLine)
+                {
+                    NotebookPageBounds.GetLineBoundsAt(plain, _textCursor.CaretIndex, out int lineStart, out _);
+                    int prefixLen = Math.Clamp(_textCursor.CaretIndex - lineStart, 0, plain.Length - lineStart);
+                    float caretX = prefixLen > 0 ? MeasurePlainLineWidth(plain.Substring(lineStart, prefixLen)) : 0f;
+                    if (localX > caretX + _cachedCaretGlyphWidth * 0.5f)
+                    {
+                        localX -= _cachedCaretGlyphWidth;
+                    }
+                }
+            }
+
+            int targetIndex = NotebookPageBounds.ResolveCaretIndexAtPoint(
+                plain,
+                localX,
+                localY,
+                paperLayout,
+                MeasurePlainLineWidth);
+
+            _textCursor.SetCaretIndex(page, targetIndex, maxVisibleLines);
+            ResetCaretBlinkVisible();
+            _markupDirty = true;
         }
 
         private float MeasurePlainLineWidth(string lineText)
@@ -663,6 +780,7 @@ namespace StationeryPack.UI
                 _cachedSingleLineHeight = h1 >= 10f ? h1 : _cachedLinePitch;
 
                 float caretW = _measureLineStyle.CalcSize(new GUIContent("|")).x;
+                _cachedCaretGlyphWidth = Mathf.Max(2f, caretW);
                 _cachedCaretReserveWidth = Mathf.Max(6f, Mathf.Ceil(caretW) + 4f);
 
                 _lineMetricsMeasured = h1 >= 10f && hSample > h1;
