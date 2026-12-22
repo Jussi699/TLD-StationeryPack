@@ -64,6 +64,14 @@ namespace StationeryPack.Patches
             public static void Postfix() => SyncActiveSlotIfAvailable();
         }
 
+        private static MethodInfo? FindStaticStringMethod(Type type, string methodName) =>
+            type.GetMethod(
+                methodName,
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                binder: null,
+                types: new[] { typeof(string) },
+                modifiers: null);
+
         [HarmonyPatch]
         internal static class SaveGameSystem_RestoreSlot_Patch
         {
@@ -71,9 +79,9 @@ namespace StationeryPack.Patches
             {
                 MethodBase?[] candidates =
                 {
-                    AccessTools.Method(typeof(SaveGameSystem), "RestoreGlobalData", new[] { typeof(string) }),
-                    AccessTools.Method(typeof(SaveGameSystem), nameof(SaveGameSystem.RestoreGame), new[] { typeof(string) }),
-                    AccessTools.Method(typeof(SaveGameSystem), "ConfigureRestoreFromSlot", new[] { typeof(string) })
+                    FindStaticStringMethod(typeof(SaveGameSystem), "RestoreGlobalData"),
+                    FindStaticStringMethod(typeof(SaveGameSystem), nameof(SaveGameSystem.RestoreGame)),
+                    FindStaticStringMethod(typeof(SaveGameSystem), "ConfigureRestoreFromSlot")
                 };
 
                 foreach (MethodBase? method in candidates)
@@ -158,8 +166,8 @@ namespace StationeryPack.Patches
             {
                 MethodBase?[] candidates =
                 {
-                    AccessTools.Method(typeof(SaveGameSystem), nameof(SaveGameSystem.DeleteSaveFiles), new[] { typeof(string) }),
-                    AccessTools.Method(typeof(SaveGameSlots), nameof(SaveGameSlots.DeleteSlot), new[] { typeof(string) })
+                    FindStaticStringMethod(typeof(SaveGameSystem), nameof(SaveGameSystem.DeleteSaveFiles)),
+                    FindStaticStringMethod(typeof(SaveGameSlots), nameof(SaveGameSlots.DeleteSlot))
                 };
 
                 foreach (MethodBase? method in candidates)
