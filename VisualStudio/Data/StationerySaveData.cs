@@ -77,6 +77,10 @@ namespace StationeryPack.Data
         [JsonPropertyName("s")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool Struck { get; set; }
+
+        [JsonPropertyName("e")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Erased { get; set; }
     }
 
     public sealed class StrokeDto
@@ -207,7 +211,8 @@ namespace StationeryPack.Data
                     Text = run.Text,
                     Color = run.Color,
                     Instrument = run.Instrument,
-                    Struck = run.IsStruckThrough
+                    Struck = run.IsStruckThrough,
+                    Erased = run.IsErased
                 });
             }
 
@@ -261,7 +266,7 @@ namespace StationeryPack.Data
                 {
                     if (!string.IsNullOrEmpty(r.Text))
                     {
-                        page.AppendText(r.Text, r.Color, r.Instrument, r.Struck);
+                        page.AppendText(r.Text, r.Color, r.Instrument, r.Struck, r.Erased);
                     }
                 }
             }

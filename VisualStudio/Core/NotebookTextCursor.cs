@@ -168,20 +168,20 @@ namespace StationeryPack.Core
                     int splitOffset = CaretIndex - pos;
                     if (splitOffset > 0)
                     {
-                        AppendCoalesced(rebuilt, run.Text[..splitOffset], run.Color, run.Instrument, run.IsStruckThrough);
+                        AppendCoalesced(rebuilt, run.Text[..splitOffset], run.Color, run.Instrument, run.IsStruckThrough, run.IsErased);
                     }
 
-                    AppendCoalesced(rebuilt, text, color, instrument, struckThrough);
+                    AppendCoalesced(rebuilt, text, color, instrument, struckThrough, isErased: false);
                     inserted = true;
 
                     if (splitOffset < run.Text.Length)
                     {
-                        AppendCoalesced(rebuilt, run.Text[splitOffset..], run.Color, run.Instrument, run.IsStruckThrough);
+                        AppendCoalesced(rebuilt, run.Text[splitOffset..], run.Color, run.Instrument, run.IsStruckThrough, run.IsErased);
                     }
                 }
                 else
                 {
-                    AppendCoalesced(rebuilt, run.Text, run.Color, run.Instrument, run.IsStruckThrough);
+                    AppendCoalesced(rebuilt, run.Text, run.Color, run.Instrument, run.IsStruckThrough, run.IsErased);
                 }
 
                 pos = runEnd;
@@ -189,7 +189,7 @@ namespace StationeryPack.Core
 
             if (!inserted)
             {
-                AppendCoalesced(rebuilt, text, color, instrument, struckThrough);
+                AppendCoalesced(rebuilt, text, color, instrument, struckThrough, isErased: false);
             }
 
             page.TextRuns = rebuilt;
@@ -391,7 +391,8 @@ namespace StationeryPack.Core
                     continue;
                 }
 
-                sb.Append("<color=").Append(GetRichTextHex(run.Color)).Append('>');
+                string colorHex = run.IsErased ? "#00000000" : GetRichTextHex(run.Color);
+                sb.Append("<color=").Append(colorHex).Append('>');
 
                 foreach (char ch in run.Text)
                 {
@@ -401,7 +402,7 @@ namespace StationeryPack.Core
                         caretPlaced = true;
                     }
 
-                    AppendEscapedRichChar(sb, ch, run.IsStruckThrough);
+                    AppendEscapedRichChar(sb, ch, struckThrough: !run.IsErased && run.IsStruckThrough);
                     globalIdx++;
                 }
 
@@ -453,6 +454,7 @@ namespace StationeryPack.Core
             int pos = 0;
             char targetChar = '\0';
             WritingInstrumentKind targetInst = WritingInstrumentKind.Pencil;
+            bool targetErased = false;
             bool found = false;
 
             foreach (NotebookTextRun run in page.TextRuns)
@@ -461,6 +463,7 @@ namespace StationeryPack.Core
                 {
                     targetChar = run.Text[targetIndex - pos];
                     targetInst = run.Instrument;
+                    targetErased = run.IsErased;
                     found = true;
                     break;
                 }
@@ -472,7 +475,7 @@ namespace StationeryPack.Core
                 return false;
             }
 
-            bool isStructuralWhitespace = targetChar is '\n' or '\r' or ' ' or '\t';
+            bool isStructuralWhitespace = targetErased || targetChar is '\n' or '\r' or ' ' or '\t';
             if (!isStructuralWhitespace)
             {
                 bool allowed = (targetInst == WritingInstrumentKind.Pencil && canErasePencil)
@@ -495,16 +498,16 @@ namespace StationeryPack.Core
                     int local = targetIndex - cur;
                     if (local > 0)
                     {
-                        AppendCoalesced(rebuilt, run.Text[..local], run.Color, run.Instrument, run.IsStruckThrough);
+                        AppendCoalesced(rebuilt, run.Text[..local], run.Color, run.Instrument, run.IsStruckThrough, run.IsErased);
                     }
                     if (local + 1 < run.Text.Length)
                     {
-                        AppendCoalesced(rebuilt, run.Text[(local + 1)..], run.Color, run.Instrument, run.IsStruckThrough);
+                        AppendCoalesced(rebuilt, run.Text[(local + 1)..], run.Color, run.Instrument, run.IsStruckThrough, run.IsErased);
                     }
                 }
                 else
                 {
-                    AppendCoalesced(rebuilt, run.Text, run.Color, run.Instrument, run.IsStruckThrough);
+                    AppendCoalesced(rebuilt, run.Text, run.Color, run.Instrument, run.IsStruckThrough, run.IsErased);
                 }
                 cur = end;
             }
@@ -537,7 +540,8 @@ namespace StationeryPack.Core
             string text,
             InkColor color,
             WritingInstrumentKind instrument,
-            bool struck)
+            bool struck,
+            bool isErased = false)
         {
             if (string.IsNullOrEmpty(text))
             {
@@ -547,7 +551,10 @@ namespace StationeryPack.Core
             if (list.Count > 0)
             {
                 NotebookTextRun last = list[^1];
-                if (last.Color == color && last.Instrument == instrument && last.IsStruckThrough == struck)
+                if (last.Color == color &&
+                    last.Instrument == instrument &&
+                    last.IsStruckThrough == struck &&
+                    last.IsErased == isErased)
                 {
                     last.Text += text;
                     return;
@@ -559,7 +566,8 @@ namespace StationeryPack.Core
                 Text = text,
                 Color = color,
                 Instrument = instrument,
-                IsStruckThrough = struck
+                IsStruckThrough = struck,
+                IsErased = isErased
             });
         }
 

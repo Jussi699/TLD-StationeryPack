@@ -33,6 +33,9 @@ namespace StationeryPack.UI
         private int _typedCharsSinceWear;
         private bool _erasedDuringCurrentDrag;
         private bool _erasedPenDuringCurrentDrag;
+        private int _erasedStrokesInDrag;
+        private int _erasedPencilTextCharsInDrag;
+        private int _erasedPenTextCharsInDrag;
 
         partial void OnPageChangedPartial()
         {
@@ -81,6 +84,9 @@ namespace StationeryPack.UI
             _isDraggingCanvas = false;
             _erasedDuringCurrentDrag = false;
             _erasedPenDuringCurrentDrag = false;
+            _erasedStrokesInDrag = 0;
+            _erasedPencilTextCharsInDrag = 0;
+            _erasedPenTextCharsInDrag = 0;
         }
 
         private void ResetCaretBlinkVisible()
@@ -309,11 +315,11 @@ namespace StationeryPack.UI
                 }
 
                 ErasePermission perm = GetCurrentErasePermission();
-                string plainBeforeDelete = page.GetPlainText();
+                string layoutBeforeDelete = page.GetLayoutText();
                 int deleteTargetIdx = ev.keyCode == KeyCode.Backspace
                     ? _textCursor.CaretIndex - 1
                     : _textCursor.CaretIndex;
-                int maxVisibleCaret = NotebookPageBounds.GetMaxCaretIndexForVisibleLines(plainBeforeDelete, maxVisibleLines);
+                int maxVisibleCaret = NotebookPageBounds.GetMaxCaretIndexForVisibleLines(layoutBeforeDelete, maxVisibleLines);
                 float maxLineWidth = Mathf.Max(20f, paperLayout.TextWidth - _cachedCaretReserveWidth);
 
                 if (ev.keyCode == KeyCode.Delete && deleteTargetIdx >= maxVisibleCaret)
@@ -323,10 +329,10 @@ namespace StationeryPack.UI
                 }
 
                 if (deleteTargetIdx >= 0 &&
-                    deleteTargetIdx < plainBeforeDelete.Length &&
-                    plainBeforeDelete[deleteTargetIdx] == '\n' &&
+                    deleteTargetIdx < layoutBeforeDelete.Length &&
+                    layoutBeforeDelete[deleteTargetIdx] == '\n' &&
                     !NotebookPageBounds.CanRemoveNewlineWithinWidth(
-                        plainBeforeDelete,
+                        layoutBeforeDelete,
                         deleteTargetIdx,
                         maxLineWidth,
                         MeasurePlainLineWidth))
@@ -501,7 +507,10 @@ namespace StationeryPack.UI
                     _isDraggingCanvas = true;
                     _erasedDuringCurrentDrag = false;
                     _erasedPenDuringCurrentDrag = false;
-                    ApplyCanvasEraseAt(page, normPt);
+                    _erasedStrokesInDrag = 0;
+                    _erasedPencilTextCharsInDrag = 0;
+                    _erasedPenTextCharsInDrag = 0;
+                    ApplyCanvasEraseAt(page, normPt, pageRect, textRect, paperLayout, ev.mousePosition);
                     ev.Use();
                 }
             }
@@ -519,7 +528,7 @@ namespace StationeryPack.UI
                 }
                 else if (_activeTool == NotebookEditTool.Erase)
                 {
-                    ApplyCanvasEraseAt(page, normPt);
+                    ApplyCanvasEraseAt(page, normPt, pageRect, textRect, paperLayout, ev.mousePosition);
                     ev.Use();
                 }
             }
@@ -535,7 +544,7 @@ namespace StationeryPack.UI
 
             float maxLineWidth = Mathf.Max(20f, paperLayout.TextWidth - _cachedCaretReserveWidth);
             string filtered = NotebookPageBounds.FilterInsertionToPageBounds(
-                page.GetPlainText(),
+                page.GetLayoutText(),
                 _textCursor.CaretIndex,
                 text,
                 paperLayout.VisibleLineCount,
@@ -589,8 +598,8 @@ namespace StationeryPack.UI
                 _textCursor.TrimTrailingEmptyLines(page, clickedLine);
             }
 
-            string plain = page.GetPlainText();
-            int existingLines = NotebookPageBounds.CountLines(plain);
+            string layoutText = page.GetLayoutText();
+            int existingLines = NotebookPageBounds.CountLines(layoutText);
 
             if (clickedLine >= existingLines)
             {
@@ -605,14 +614,14 @@ namespace StationeryPack.UI
             }
 
             // Compensate for the inline blinking '|' width when clicking right of the visible caret on the same line
-            if (_lastCaretBlinkState && plain.Length > 0 && _cachedCaretGlyphWidth > 0.5f)
+            if (_lastCaretBlinkState && layoutText.Length > 0 && _cachedCaretGlyphWidth > 0.5f)
             {
-                int currentLine = NotebookPageBounds.GetLineIndexAt(plain, _textCursor.CaretIndex);
+                int currentLine = NotebookPageBounds.GetLineIndexAt(layoutText, _textCursor.CaretIndex);
                 if (clickedLine == currentLine)
                 {
-                    NotebookPageBounds.GetLineBoundsAt(plain, _textCursor.CaretIndex, out int lineStart, out _);
-                    int prefixLen = Math.Clamp(_textCursor.CaretIndex - lineStart, 0, plain.Length - lineStart);
-                    float caretX = prefixLen > 0 ? MeasurePlainLineWidth(plain.Substring(lineStart, prefixLen)) : 0f;
+                    NotebookPageBounds.GetLineBoundsAt(layoutText, _textCursor.CaretIndex, out int lineStart, out _);
+                    int prefixLen = Math.Clamp(_textCursor.CaretIndex - lineStart, 0, layoutText.Length - lineStart);
+                    float caretX = prefixLen > 0 ? MeasurePlainLineWidth(layoutText.Substring(lineStart, prefixLen)) : 0f;
                     if (localX > caretX + _cachedCaretGlyphWidth * 0.5f)
                     {
                         localX -= _cachedCaretGlyphWidth;
@@ -621,7 +630,7 @@ namespace StationeryPack.UI
             }
 
             int targetIndex = NotebookPageBounds.ResolveCaretIndexAtPoint(
-                plain,
+                layoutText,
                 localX,
                 localY,
                 paperLayout,
@@ -647,7 +656,13 @@ namespace StationeryPack.UI
             return lineText.Length * (_cachedFontSize * 0.6f);
         }
 
-        private void ApplyCanvasEraseAt(NotebookPageContent page, PagePoint normPt)
+        private void ApplyCanvasEraseAt(
+            NotebookPageContent page,
+            PagePoint normPt,
+            Rect pageRect,
+            Rect textRect,
+            in RuledPaperLayout paperLayout,
+            Vector2 mousePos)
         {
             ErasePermission perm = GetCurrentErasePermission();
             if (!perm.CanEraseAnything)
@@ -657,23 +672,66 @@ namespace StationeryPack.UI
             }
 
             float normRadius = ComputeNormalizedEraseRadius();
-            int removed = page.EraseStrokesAt(
+            int removedStrokes = page.EraseStrokesAt(
                 normPt,
                 normRadius,
                 perm.CanErasePencil,
                 perm.CanErasePen,
                 perm.LeavesPaperScuffOnPen,
-                out bool hitPen);
+                out bool hitPenStroke);
 
-            if (removed > 0)
+            float rx = normRadius * pageRect.width;
+            float ry = normRadius * pageRect.height;
+            List<int> hitCharIndices = NotebookPageBounds.CollectCharacterIndicesInEraserZone(
+                page.GetLayoutText(),
+                page.GetPlainText(),
+                mousePos.x - textRect.x,
+                mousePos.y - textRect.y,
+                rx,
+                ry,
+                paperLayout,
+                MeasurePlainLineWidth);
+
+            int removedText = page.EraseTextInPlaceAt(
+                hitCharIndices,
+                perm.CanErasePencil,
+                perm.CanErasePen,
+                perm.LeavesPaperScuffOnPen,
+                normPt,
+                normRadius,
+                out int erasedPencilChars,
+                out int erasedPenChars,
+                out bool blockedPenText);
+
+            if (removedStrokes > 0 || removedText > 0)
             {
                 _erasedDuringCurrentDrag = true;
-                if (hitPen)
+                _erasedStrokesInDrag += removedStrokes;
+                _erasedPencilTextCharsInDrag += erasedPencilChars;
+                _erasedPenTextCharsInDrag += erasedPenChars;
+
+                if (hitPenStroke || erasedPenChars > 0)
                 {
                     _erasedPenDuringCurrentDrag = true;
                 }
-                _canvasBuffer.RebuildFromPage(page);
+
+                if (removedText > 0)
+                {
+                    _hasUncommittedClickPadding = false;
+                    _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
+                    _markupDirty = true;
+                }
+
+                if (removedStrokes > 0 || (erasedPenChars > 0 && perm.LeavesPaperScuffOnPen))
+                {
+                    _canvasBuffer.RebuildFromPage(page);
+                }
+
                 MarkActiveContentDirty();
+            }
+            else if (blockedPenText)
+            {
+                ShowStatus("Чернила ручки нельзя стереть обычным ластиком! Используй «Зачеркнуть», песчаный ластик или вырви лист.");
             }
         }
 
@@ -698,10 +756,32 @@ namespace StationeryPack.UI
         private void CommitDragEraseWear()
         {
             ErasePermission perm = GetCurrentErasePermission();
-            if (perm.RequiresInventoryItem && perm.UsedToolInstanceId != 0)
+            if (!perm.RequiresInventoryItem || perm.UsedToolInstanceId == 0)
             {
-                float cost = _erasedPenDuringCurrentDrag ? perm.ConditionCostOnPen : perm.ConditionCostOnPencil;
-                NotebookInventoryBridge.ApplyToolWear(perm.UsedToolInstanceId, cost);
+                return;
+            }
+
+            float totalWear = 0f;
+            if (_erasedStrokesInDrag > 0)
+            {
+                totalWear += _erasedPenDuringCurrentDrag ? perm.ConditionCostOnPen : perm.ConditionCostOnPencil;
+            }
+
+            if (_erasedPencilTextCharsInDrag > 0)
+            {
+                totalWear += _erasedPencilTextCharsInDrag * perm.ConditionCostOnPencil;
+            }
+
+            if (_erasedPenTextCharsInDrag > 0)
+            {
+                // Charge 1 abrasive wear tick per up to 3 scraped pen letters during a continuous drag
+                int penTicks = Math.Max(1, (_erasedPenTextCharsInDrag + 2) / 3);
+                totalWear += penTicks * perm.ConditionCostOnPen;
+            }
+
+            if (totalWear > 0f)
+            {
+                NotebookInventoryBridge.ApplyToolWear(perm.UsedToolInstanceId, totalWear);
             }
         }
 

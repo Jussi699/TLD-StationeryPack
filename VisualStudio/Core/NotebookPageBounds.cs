@@ -346,7 +346,7 @@ namespace StationeryPack.Core
             while (lo < hi)
             {
                 int mid = (lo + hi + 1) / 2;
-                float w = measureLineWidth(lineText[..mid]);
+                float w = MeasurePrefixWidth(lineText[..mid], measureLineWidth);
                 if (w <= localTextX)
                 {
                     lo = mid;
@@ -362,10 +362,120 @@ namespace StationeryPack.Core
                 return lineEnd;
             }
 
-            float leftEdge = lo == 0 ? 0f : measureLineWidth(lineText[..lo]);
-            float rightEdge = measureLineWidth(lineText[..(lo + 1)]);
+            float leftEdge = lo == 0 ? 0f : MeasurePrefixWidth(lineText[..lo], measureLineWidth);
+            float rightEdge = MeasurePrefixWidth(lineText[..(lo + 1)], measureLineWidth);
             float glyphMid = (leftEdge + rightEdge) * 0.5f;
             return localTextX >= glyphMid ? lineStart + lo + 1 : lineStart + lo;
+        }
+
+        /// <summary>
+        /// Finds all visible non-whitespace character indices whose glyph centers fall strictly inside the
+        /// eraser ellipse centered at <c>(localCenterX, localCenterY)</c> with radii <c>(radiusX, radiusY)</c>.
+        /// Uses <paramref name="layoutText"/> for exact rendered X coordinates and <paramref name="visiblePlainText"/>
+        /// to skip regular spaces and already-erased invisible placeholders.
+        /// </summary>
+        public static List<int> CollectCharacterIndicesInEraserZone(
+            string? layoutText,
+            string? visiblePlainText,
+            float localCenterX,
+            float localCenterY,
+            float radiusX,
+            float radiusY,
+            in RuledPaperLayout layout,
+            Func<string, float> measureLineWidth)
+        {
+            var hits = new List<int>();
+            if (string.IsNullOrEmpty(layoutText) || radiusX <= 0.5f || radiusY <= 0.5f)
+            {
+                return hits;
+            }
+
+            string visible = string.IsNullOrEmpty(visiblePlainText) || visiblePlainText.Length != layoutText.Length
+                ? layoutText
+                : visiblePlainText;
+
+            float linePitch = MathF.Max(1f, layout.LinePitch);
+            int maxVisibleLines = Math.Max(1, layout.VisibleLineCount);
+
+            int firstLine = Math.Clamp((int)MathF.Floor((localCenterY - radiusY) / linePitch), 0, maxVisibleLines - 1);
+            int lastLine = Math.Clamp((int)MathF.Floor((localCenterY + radiusY) / linePitch), 0, maxVisibleLines - 1);
+
+            if (localCenterY + radiusY < 0f || localCenterY - radiusY > maxVisibleLines * linePitch)
+            {
+                return hits;
+            }
+
+            int lineIdx = 0;
+            int lineStart = 0;
+
+            for (int i = 0; i <= layoutText.Length && lineIdx <= lastLine; i++)
+            {
+                bool atBreak = i == layoutText.Length || layoutText[i] == '\n';
+                if (!atBreak)
+                {
+                    continue;
+                }
+
+                int lineEnd = i;
+                if (lineIdx >= firstLine && lineEnd > lineStart)
+                {
+                    float glyphCenterY = lineIdx * linePitch + linePitch * 0.52f;
+                    float normDy = (glyphCenterY - localCenterY) / radiusY;
+                    float normDySq = normDy * normDy;
+
+                    if (normDySq <= 1f)
+                    {
+                        string lineText = layoutText[lineStart..lineEnd];
+                        float lineWidth = MeasurePrefixWidth(lineText, measureLineWidth);
+                        if (localCenterX + radiusX >= 0f && localCenterX - radiusX <= lineWidth)
+                        {
+                            float prevEdge = 0f;
+                            for (int col = 0; col < lineText.Length; col++)
+                            {
+                                float nextEdge = MeasurePrefixWidth(lineText[..(col + 1)], measureLineWidth);
+                                int globalIdx = lineStart + col;
+
+                                if (!char.IsWhiteSpace(visible[globalIdx]))
+                                {
+                                    float glyphCenterX = (prevEdge + nextEdge) * 0.5f;
+                                    float normDx = (glyphCenterX - localCenterX) / radiusX;
+
+                                    if (normDx * normDx + normDySq <= 1f)
+                                    {
+                                        hits.Add(globalIdx);
+                                    }
+                                }
+
+                                prevEdge = nextEdge;
+                            }
+                        }
+                    }
+                }
+
+                lineIdx++;
+                lineStart = i + 1;
+            }
+
+            return hits;
+        }
+
+        private static float MeasurePrefixWidth(string prefix, Func<string, float> measureLineWidth)
+        {
+            if (string.IsNullOrEmpty(prefix))
+            {
+                return 0f;
+            }
+
+            if (prefix[^1] == ' ')
+            {
+                float framed = measureLineWidth(prefix + "|") - measureLineWidth("|");
+                if (framed > 0f)
+                {
+                    return framed;
+                }
+            }
+
+            return measureLineWidth(prefix);
         }
     }
 }

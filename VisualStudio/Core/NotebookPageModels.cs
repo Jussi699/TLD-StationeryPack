@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace StationeryPack.Core
 {
     /// <summary>
@@ -35,7 +37,7 @@ namespace StationeryPack.Core
     }
 
     /// <summary>
-    /// Contiguous run of typed characters sharing the same pigment, instrument kind, and strikethrough state.
+    /// Contiguous run of typed characters sharing the same pigment, instrument kind, strikethrough, and erased mask state.
     /// </summary>
     public sealed class NotebookTextRun
     {
@@ -44,12 +46,19 @@ namespace StationeryPack.Core
         public WritingInstrumentKind Instrument { get; set; } = WritingInstrumentKind.Pencil;
         public bool IsStruckThrough { get; set; }
 
+        /// <summary>
+        /// When true, characters are rendered completely transparent (<c>#00000000</c>) so erasing text with
+        /// the mouse eraser preserves exact 0-pixel glyph advances for all remaining characters on the line.
+        /// </summary>
+        public bool IsErased { get; set; }
+
         public NotebookTextRun Clone() => new()
         {
             Text = Text,
             Color = Color,
             Instrument = Instrument,
-            IsStruckThrough = IsStruckThrough
+            IsStruckThrough = IsStruckThrough,
+            IsErased = IsErased
         };
     }
 
@@ -89,12 +98,17 @@ namespace StationeryPack.Core
 
         public bool IsEmpty =>
             Strokes.Count == 0 &&
-            TextRuns.All(r => string.IsNullOrEmpty(r.Text));
+            TextRuns.All(r => string.IsNullOrEmpty(r.Text) || r.IsErased);
 
         /// <summary>
         /// Appends typed text using the specified instrument and color, coalescing adjacent compatible runs.
         /// </summary>
-        public void AppendText(string text, InkColor color, WritingInstrumentKind instrument, bool struckThrough = false)
+        public void AppendText(
+            string text,
+            InkColor color,
+            WritingInstrumentKind instrument,
+            bool struckThrough = false,
+            bool isErased = false)
         {
             if (string.IsNullOrEmpty(text))
             {
@@ -104,7 +118,10 @@ namespace StationeryPack.Core
             if (TextRuns.Count > 0)
             {
                 NotebookTextRun last = TextRuns[^1];
-                if (last.Color == color && last.Instrument == instrument && last.IsStruckThrough == struckThrough)
+                if (last.Color == color &&
+                    last.Instrument == instrument &&
+                    last.IsStruckThrough == struckThrough &&
+                    last.IsErased == isErased)
                 {
                     last.Text += text;
                     return;
@@ -116,14 +133,51 @@ namespace StationeryPack.Core
                 Text = text,
                 Color = color,
                 Instrument = instrument,
-                IsStruckThrough = struckThrough
+                IsStruckThrough = struckThrough,
+                IsErased = isErased
             });
         }
 
         /// <summary>
-        /// Concatenates all runs into plain text for display preview and cursor indexing.
+        /// Concatenates visible runs into plain text for clipboard copy, previews, and cursor indexing,
+        /// replacing erased placeholder characters with spaces (preserving exact character length).
         /// </summary>
         public string GetPlainText()
+        {
+            if (TextRuns.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            if (TextRuns.Count == 1 && !TextRuns[0].IsErased)
+            {
+                return TextRuns[0].Text;
+            }
+
+            var sb = new StringBuilder();
+            foreach (NotebookTextRun run in TextRuns)
+            {
+                if (!run.IsErased)
+                {
+                    sb.Append(run.Text);
+                }
+                else
+                {
+                    for (int i = 0; i < run.Text.Length; i++)
+                    {
+                        char ch = run.Text[i];
+                        sb.Append(ch is '\n' or '\r' ? ch : ' ');
+                    }
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Returns the raw underlying glyph text (including invisible erased placeholder glyphs)
+        /// so horizontal font-width measurements match rendered <c>GUI.Label</c> positions with 0-pixel drift.
+        /// </summary>
+        public string GetLayoutText()
         {
             if (TextRuns.Count == 0)
             {
@@ -135,7 +189,7 @@ namespace StationeryPack.Core
                 return TextRuns[0].Text;
             }
 
-            var sb = new System.Text.StringBuilder();
+            var sb = new StringBuilder();
             foreach (NotebookTextRun run in TextRuns)
             {
                 sb.Append(run.Text);
@@ -196,6 +250,185 @@ namespace StationeryPack.Core
             }
 
             return modified;
+        }
+
+        /// <summary>
+        /// Masks targeted visible characters hit by the mouse eraser as invisible (<c>IsErased = true</c>)
+        /// so remaining letters stay anchored at their exact 0-pixel coordinates without shifting left or right,
+        /// trims trailing blank/erased placeholders at line ends, and respects Realistic/Simplified ink rules.
+        /// </summary>
+        public int EraseTextInPlaceAt(
+            IReadOnlyList<int> hitIndices,
+            bool canErasePencil,
+            bool canErasePen,
+            bool leaveScuffOnPenErase,
+            PagePoint scuffCenter,
+            float scuffRadius,
+            out int erasedPencilChars,
+            out int erasedPenChars,
+            out bool blockedByPermanentPen)
+        {
+            erasedPencilChars = 0;
+            erasedPenChars = 0;
+            blockedByPermanentPen = false;
+
+            if (hitIndices == null || hitIndices.Count == 0 || TextRuns.Count == 0)
+            {
+                return 0;
+            }
+
+            var targetSet = new HashSet<int>(hitIndices);
+            var rebuilt = new List<NotebookTextRun>(TextRuns.Count + 4);
+            int globalIdx = 0;
+            int totalErased = 0;
+
+            foreach (NotebookTextRun run in TextRuns)
+            {
+                if (string.IsNullOrEmpty(run.Text))
+                {
+                    continue;
+                }
+
+                if (run.IsErased)
+                {
+                    AppendMergedRun(rebuilt, run.Text, run.Color, run.Instrument, struckThrough: false, isErased: true);
+                    globalIdx += run.Text.Length;
+                    continue;
+                }
+
+                var segBuf = new StringBuilder(run.Text.Length);
+                for (int i = 0; i < run.Text.Length; i++)
+                {
+                    char ch = run.Text[i];
+                    bool targeted = !char.IsWhiteSpace(ch) && targetSet.Contains(globalIdx);
+                    globalIdx++;
+
+                    if (!targeted)
+                    {
+                        segBuf.Append(ch);
+                        continue;
+                    }
+
+                    bool allowed = (run.Instrument == WritingInstrumentKind.Pencil && canErasePencil)
+                                || (run.Instrument == WritingInstrumentKind.Pen && canErasePen);
+
+                    if (!allowed)
+                    {
+                        if (run.Instrument == WritingInstrumentKind.Pen)
+                        {
+                            blockedByPermanentPen = true;
+                        }
+                        segBuf.Append(ch);
+                        continue;
+                    }
+
+                    if (segBuf.Length > 0)
+                    {
+                        AppendMergedRun(rebuilt, segBuf.ToString(), run.Color, run.Instrument, run.IsStruckThrough, isErased: false);
+                        segBuf.Clear();
+                    }
+
+                    // Keep the original character masked as transparent so its pixel width stays 100% identical (0px shift)
+                    AppendMergedRun(rebuilt, ch.ToString(), InkColor.Graphite, WritingInstrumentKind.Pencil, struckThrough: false, isErased: true);
+
+                    totalErased++;
+                    if (run.Instrument == WritingInstrumentKind.Pen)
+                    {
+                        erasedPenChars++;
+                    }
+                    else
+                    {
+                        erasedPencilChars++;
+                    }
+                }
+
+                if (segBuf.Length > 0)
+                {
+                    AppendMergedRun(rebuilt, segBuf.ToString(), run.Color, run.Instrument, run.IsStruckThrough, isErased: false);
+                }
+            }
+
+            if (totalErased > 0)
+            {
+                TextRuns = TrimTrailingBlanksBeforeLineBreaks(rebuilt);
+                if (erasedPenChars > 0 && leaveScuffOnPenErase)
+                {
+                    AddScuffMark(scuffCenter.X, scuffCenter.Y, Math.Max(0.012f, scuffRadius * 0.92f), intensity: 0.40f);
+                }
+            }
+
+            return totalErased;
+        }
+
+        /// <summary>
+        /// Strips trailing spaces and trailing erased placeholders right before <c>\n</c> or end-of-page
+        /// while preserving all gaps that precede visible characters on the same line.
+        /// </summary>
+        private static List<NotebookTextRun> TrimTrailingBlanksBeforeLineBreaks(List<NotebookTextRun> runs)
+        {
+            var chars = new List<(char Ch, InkColor Color, WritingInstrumentKind Inst, bool Struck, bool Erased)>(128);
+            foreach (NotebookTextRun run in runs)
+            {
+                for (int i = 0; i < run.Text.Length; i++)
+                {
+                    chars.Add((run.Text[i], run.Color, run.Instrument, run.IsStruckThrough, run.IsErased));
+                }
+            }
+
+            var keep = new bool[chars.Count];
+            bool seenVisibleOnLine = false;
+            for (int i = chars.Count - 1; i >= 0; i--)
+            {
+                var c = chars[i];
+                if (c.Ch == '\n' || c.Ch == '\r')
+                {
+                    keep[i] = true;
+                    seenVisibleOnLine = false;
+                }
+                else if (c.Erased || c.Ch == ' ')
+                {
+                    keep[i] = seenVisibleOnLine;
+                }
+                else
+                {
+                    keep[i] = true;
+                    seenVisibleOnLine = true;
+                }
+            }
+
+            var cleaned = new List<NotebookTextRun>(runs.Count);
+            for (int i = 0; i < chars.Count; i++)
+            {
+                if (!keep[i])
+                {
+                    continue;
+                }
+
+                var c = chars[i];
+                if (cleaned.Count > 0)
+                {
+                    NotebookTextRun prev = cleaned[^1];
+                    if (prev.Color == c.Color &&
+                        prev.Instrument == c.Inst &&
+                        prev.IsStruckThrough == c.Struck &&
+                        prev.IsErased == c.Erased)
+                    {
+                        prev.Text += c.Ch;
+                        continue;
+                    }
+                }
+
+                cleaned.Add(new NotebookTextRun
+                {
+                    Text = c.Ch.ToString(),
+                    Color = c.Color,
+                    Instrument = c.Inst,
+                    IsStruckThrough = c.Struck,
+                    IsErased = c.Erased
+                });
+            }
+
+            return cleaned;
         }
 
         /// <summary>
@@ -429,12 +662,15 @@ namespace StationeryPack.Core
             int modifiedCount = 0;
             var rebuilt = new List<NotebookTextRun>(TextRuns.Count);
 
-            void AppendChar(char c, InkColor col, WritingInstrumentKind inst, bool struck)
+            void AppendChar(char c, InkColor col, WritingInstrumentKind inst, bool struck, bool erased)
             {
                 if (rebuilt.Count > 0)
                 {
                     NotebookTextRun prev = rebuilt[^1];
-                    if (prev.Color == col && prev.Instrument == inst && prev.IsStruckThrough == struck)
+                    if (prev.Color == col &&
+                        prev.Instrument == inst &&
+                        prev.IsStruckThrough == struck &&
+                        prev.IsErased == erased)
                     {
                         prev.Text += c;
                         return;
@@ -445,7 +681,8 @@ namespace StationeryPack.Core
                     Text = c.ToString(),
                     Color = col,
                     Instrument = inst,
-                    IsStruckThrough = struck
+                    IsStruckThrough = struck,
+                    IsErased = erased
                 });
             }
 
@@ -456,7 +693,7 @@ namespace StationeryPack.Core
                     bool inRange = globalIdx >= startIndex && globalIdx < endExclusive;
                     globalIdx++;
 
-                    if (inRange && canModify(run.Instrument, ch))
+                    if (inRange && !run.IsErased && canModify(run.Instrument, ch))
                     {
                         modifiedCount++;
                         if (run.Instrument == WritingInstrumentKind.Pen)
@@ -467,22 +704,53 @@ namespace StationeryPack.Core
                         var res = transform(ch, run.Color, run.Instrument, run.IsStruckThrough);
                         if (res.keepOriginalChar)
                         {
-                            AppendChar(ch, res.Color, res.Inst, res.Struck);
+                            AppendChar(ch, res.Color, res.Inst, res.Struck, erased: false);
                         }
                         else if (res.NewChar != '\0')
                         {
-                            AppendChar(res.NewChar, res.Color, res.Inst, res.Struck);
+                            AppendChar(res.NewChar, res.Color, res.Inst, res.Struck, erased: false);
                         }
                     }
                     else
                     {
-                        AppendChar(ch, run.Color, run.Instrument, run.IsStruckThrough);
+                        AppendChar(ch, run.Color, run.Instrument, run.IsStruckThrough, run.IsErased);
                     }
                 }
             }
 
             TextRuns = rebuilt;
             return modifiedCount;
+        }
+
+        private static void AppendMergedRun(
+            List<NotebookTextRun> runs,
+            string text,
+            InkColor color,
+            WritingInstrumentKind instrument,
+            bool struckThrough,
+            bool isErased = false)
+        {
+            if (runs.Count > 0)
+            {
+                NotebookTextRun prev = runs[^1];
+                if (prev.Color == color &&
+                    prev.Instrument == instrument &&
+                    prev.IsStruckThrough == struckThrough &&
+                    prev.IsErased == isErased)
+                {
+                    prev.Text += text;
+                    return;
+                }
+            }
+
+            runs.Add(new NotebookTextRun
+            {
+                Text = text,
+                Color = color,
+                Instrument = instrument,
+                IsStruckThrough = struckThrough,
+                IsErased = isErased
+            });
         }
     }
 }
