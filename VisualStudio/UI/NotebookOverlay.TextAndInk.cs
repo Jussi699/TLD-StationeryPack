@@ -104,7 +104,7 @@ namespace StationeryPack.UI
                 _markupDirty = true;
             }
 
-            if (!IsActionInProgress)
+            if (!IsActionInProgress && !IsAnyDropdownOpen)
             {
                 HandlePageKeyboardEvents(page, paperLayout);
                 HandlePageMouseEvents(page, pageRect);
@@ -129,7 +129,7 @@ namespace StationeryPack.UI
             // Overlay freehand ink sketches, manual pen strikethrough lines, and abrasive paper scuffs
             GUI.DrawTexture(pageRect, _canvasBuffer.Texture);
 
-            if (!IsActionInProgress)
+            if (!IsActionInProgress && !IsAnyDropdownOpen)
             {
                 // Live preview line while dragging a straight horizontal/angled strikethrough stroke
                 if (_isDraggingCanvas && _activeTool == NotebookEditTool.StrikeThrough && _activeStroke is { Points.Count: >= 1 })

@@ -92,8 +92,12 @@ namespace StationeryPack.UI
             OpenNotebook(notebookInstanceId, notebookGuid);
 
             InventoryToolItem selected = GetSelectedWritingTool();
-            if (!string.IsNullOrEmpty(selected.GearName) &&
-                GearNames.TryGetDefaultInkColor(selected.GearName, out InkColor col))
+            if (GearNames.IsMulticolorPen(selected.GearName))
+            {
+                _activeInkColor = _multiPenInkColor;
+            }
+            else if (!string.IsNullOrEmpty(selected.GearName) &&
+                     GearNames.TryGetDefaultInkColor(selected.GearName, out InkColor col))
             {
                 _activeInkColor = col;
             }
@@ -145,6 +149,7 @@ namespace StationeryPack.UI
 
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
+            CloseActiveDropdown();
             SetPointerHandCursor(false);
             ResetCanvasDragPartial();
             OnOverlayClosedPartial();
@@ -191,6 +196,7 @@ namespace StationeryPack.UI
             _isTearingPage = false;
             _isSewingPages = false;
             _pendingNativeSewStart = false;
+            CloseActiveDropdown();
             _statusMessage = string.Empty;
             CaptureInputLockOnOpen();
             RefreshAvailableTools(force: true);
@@ -220,8 +226,12 @@ namespace StationeryPack.UI
                 InventoryToolItem firstWriter = _inventoryTools.FirstOrDefault(static t =>
                     t.IsUsable && GearNames.IsWritingInstrument(t.GearName));
                 _selectedWritingToolInstanceId = firstWriter.InstanceId;
-                if (!string.IsNullOrEmpty(firstWriter.GearName) &&
-                    GearNames.TryGetDefaultInkColor(firstWriter.GearName, out InkColor defCol))
+                if (GearNames.IsMulticolorPen(firstWriter.GearName))
+                {
+                    _activeInkColor = _multiPenInkColor;
+                }
+                else if (!string.IsNullOrEmpty(firstWriter.GearName) &&
+                         GearNames.TryGetDefaultInkColor(firstWriter.GearName, out InkColor defCol))
                 {
                     _activeInkColor = defCol;
                 }
@@ -229,10 +239,17 @@ namespace StationeryPack.UI
             else
             {
                 InventoryToolItem writer = GetSelectedWritingTool();
-                IReadOnlyList<InkColor> supported = WritingToolResolver.GetSupportedInkColors(writer.GearName);
-                if (supported.Count > 0 && !supported.Contains(_activeInkColor))
+                if (GearNames.IsMulticolorPen(writer.GearName))
                 {
-                    _activeInkColor = supported[0];
+                    _activeInkColor = _multiPenInkColor;
+                }
+                else
+                {
+                    IReadOnlyList<InkColor> supported = WritingToolResolver.GetSupportedInkColors(writer.GearName);
+                    if (supported.Count > 0 && !supported.Contains(_activeInkColor))
+                    {
+                        _activeInkColor = supported[0];
+                    }
                 }
             }
 
@@ -306,6 +323,7 @@ namespace StationeryPack.UI
                 return;
             }
 
+            CloseActiveDropdown();
             ResetCanvasDragPartial();
             if (_activeNotebook.GoToPage(_activeNotebook.CurrentPageIndex + delta))
             {
@@ -330,6 +348,7 @@ namespace StationeryPack.UI
             }
 
             _tearConfirmDeadline = 0f;
+            CloseActiveDropdown();
             ResetCanvasDragPartial();
             _pendingNativeSewStart = true;
         }
@@ -508,6 +527,7 @@ namespace StationeryPack.UI
             }
 
             _tearConfirmDeadline = 0f;
+            CloseActiveDropdown();
             ResetCanvasDragPartial();
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             _isTearingPage = true;
