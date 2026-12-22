@@ -112,7 +112,7 @@ namespace StationeryPack.Core
             return false;
         }
 
-        private static float ResolveCurrentSpawnChancePercent()
+        internal static SpawnDifficultyTier ResolveCurrentDifficultyTier()
         {
             string modeName = "Voyageur";
             try
@@ -124,7 +124,12 @@ namespace StationeryPack.Core
                 // Default to Voyager expectation if mode manager is unavailable
             }
 
-            SpawnDifficultyTier tier = TabletopSpawnRules.MapExperienceMode(modeName);
+            return TabletopSpawnRules.MapExperienceMode(modeName);
+        }
+
+        private static float ResolveCurrentSpawnChancePercent()
+        {
+            SpawnDifficultyTier tier = ResolveCurrentDifficultyTier();
             Settings.Settings cfg = Settings.Settings.Instance;
             return TabletopSpawnRules.GetSpawnChancePercent(
                 tier,
@@ -220,9 +225,6 @@ namespace StationeryPack.Core
             return false;
         }
 
-        private static readonly MethodInfo? RollConditionAndWeightMethod =
-            AccessTools.Method(typeof(GearItem), "RollGearConditionAndWeight", Type.EmptyTypes);
-
         private static bool TryInstantiateOnSurface(string gearName, Vector3 surfacePoint, Vector3 surfaceNormal, System.Random rng)
         {
             GearItem? spawned = GearItem.InstantiateGearItem(gearName);
@@ -236,18 +238,15 @@ namespace StationeryPack.Core
             spawned.transform.position = surfacePoint + surfaceNormal * 0.008f;
             spawned.transform.rotation = alignToSurface * Quaternion.Euler(0f, yaw, 0f);
 
-            if (RollConditionAndWeightMethod != null)
-            {
-                RollConditionAndWeightMethod.Invoke(spawned, null);
-            }
-            else
-            {
-                float maxHp = spawned.GearItemData != null && spawned.GearItemData.m_MaxHP > 0f
-                    ? spawned.GearItemData.m_MaxHP
-                    : 100f;
-                spawned.m_CurrentHP = maxHp * (0.45f + (float)rng.NextDouble() * 0.55f);
-            }
-
+            SpawnDifficultyTier difficulty = ResolveCurrentDifficultyTier();
+            float normalizedCondition = StationeryConditionRoller.RollNormalizedCondition(
+                gearName,
+                difficulty,
+                rng.NextDouble(),
+                rng.NextDouble(),
+                out _);
+            SpawnConditionPatches.RegisterPreRolledCondition(spawned.m_InstanceID, normalizedCondition);
+            SpawnConditionPatches.ApplyNormalizedSpawnCondition(spawned, normalizedCondition);
             return true;
         }
 
