@@ -404,13 +404,24 @@ Tests/
 *.trx
 coverage*/
 
-# Blender auto-save backups
-*.blend1
-*.blend2
+# Blender auto-save backups and temporary files
+*.blend[0-9]*
+*.blend@
+quit.blend
+*_autosave.blend
 
-# Compiled ModComponent packages and Unity AssetBundles (uploaded to GitHub Releases)
+# Compiled mod binaries, AssetBundles, and release archives (uploaded to GitHub Releases)
 *.modcomponent
+*.bundle
+*.bundle.manifest
+*.dll
+*.exe
+*.zip
+*.7z
+*.rar
 Archive/bundle/
+dist/
+out/
 
 # Unity Editor generated caches, local project settings, and auto-imported assets
 Unity/[Ll]ibrary/
@@ -420,11 +431,28 @@ Unity/[Bb]uild/
 Unity/[Bb]uilds/
 Unity/[Ll]ogs/
 Unity/[Uu]ser[Ss]ettings/
+Unity/[Mm]emory[Cc]aptures/
+Unity/[Rr]ecordings/
 Unity/[Tt]emp[Bb]undle[Oo]ut/
 Unity/[Pp]roject[Ss]ettings/
+Unity/ExportedObj/
+Unity/.plastic/
+Unity/.consulo/
+Unity/sysinfo.txt
+Unity/crashlytics-build.properties
 Unity/[Pp]ackages/packages-lock.json
 Unity/*.csproj
+Unity/*.unityproj
+Unity/*.booproj
 Unity/*.sln
+Unity/*.svd
+Unity/*.mdb
+Unity/*.unitypackage
+Unity/*.apk
+Unity/*.aab
+Unity/*.app
+Unity/*.stacktrace
+Unity/*.dmp
 Unity/.vsconfig
 Unity/**/*.meta
 Unity/[Aa]ssets/[Mm]odels*
@@ -432,4 +460,37 @@ Unity/[Aa]ssets/[Mm]odel[Tt]extures*
 Unity/[Aa]ssets/[Mm]aterials*
 Unity/[Aa]ssets/[Ii]nventory[Gg]rid[Ii]cons*
 Unity/[Aa]ssets/[Pp]refabs*
+Unity/[Aa]ssets/AssetStoreTools*
+
+# OS generated clutter (Windows / macOS)
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.Zone.Identifier
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Secrets, local overrides, backups, crash dumps, and AI assistant metadata
+.env
+.env.*
+!.env.example
+*.local
+Directory.Build.user.props
+*.bak
+*.orig
+*.swp
+*.swo
+*.dmp
+*.stacktrace
+.claude/
+.cursor/
+.windsurf/
+.gemini/
+.aider*
 
