@@ -8,7 +8,7 @@
     "MaxHP": 100.0,
     "InitialCondition": "Random",
     "InventoryCategory": "Tool",
-    "PickUpAudio": "Play_SndInvGenericPickUp",
+    "PickUpAudio": "Play_SndInvGenericTiny",
     "PutBackAudio": "Play_InventoryStow",
     "StowAudio": "Play_InventoryStow",
     "WornOutAudio": "",

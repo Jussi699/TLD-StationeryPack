@@ -19,7 +19,7 @@
   "CraftedResult": "GEAR_ScissorKnife",
   "CraftedResultCount": 1,
   "DurationMinutes": 60,
-  "CraftingAudio": "Play_CraftingMetalGeneral",
+  "CraftingAudio": "Play_CraftingMetal",
   "RequiresLight": true,
   "RequiredCraftingLocation": "Anywhere",
   "AppliedSkill": "None",
