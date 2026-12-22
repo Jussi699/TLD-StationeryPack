@@ -42,6 +42,7 @@ namespace StationeryPack.UI
 
             if (!Application.isFocused)
             {
+                SetPointerHandCursor(false);
                 ResetCanvasDragPartial();
                 return;
             }

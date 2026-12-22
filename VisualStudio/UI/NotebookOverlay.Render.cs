@@ -20,6 +20,9 @@ namespace StationeryPack.UI
         private Texture2D? _btnActiveTex;
         private Texture2D? _btnDangerTex;
         private Texture2D? _btnDangerConfirmTex;
+        private Texture2D? _handCursorTex;
+        private bool _hoveringAnyButtonThisFrame;
+        private bool _isHandCursorActive;
 
         private GUIStyle? _titleStyle;
         private GUIStyle? _statusStyle;
@@ -41,6 +44,12 @@ namespace StationeryPack.UI
             EnsureRenderResources();
 
             Event? ev = Event.current;
+            bool isRepaint = ev != null && ev.type == EventType.Repaint;
+            if (isRepaint)
+            {
+                _hoveringAnyButtonThisFrame = false;
+            }
+
             if (ev != null && ev.type == EventType.KeyDown)
             {
                 GUIUtility.keyboardControl = 0;
@@ -102,6 +111,11 @@ namespace StationeryPack.UI
             else if (_isSewingPages)
             {
                 RenderActionProgressModal(bodyRect, "Подшивка страниц...", GetSewProgress01());
+            }
+
+            if (isRepaint)
+            {
+                SetPointerHandCursor(_hoveringAnyButtonThisFrame && !IsActionInProgress);
             }
         }
 
@@ -254,7 +268,7 @@ namespace StationeryPack.UI
                 }
 
                 bool selected = tool.InstanceId == _selectedWritingToolInstanceId;
-                if (GUI.Button(new Rect(x, y, w, 28f), label, selected ? _btnActiveStyle : _btnStyle))
+                if (DrawNotebookButton(new Rect(x, y, w, 28f), label, selected ? _btnActiveStyle : _btnStyle))
                 {
                     _selectedWritingToolInstanceId = tool.InstanceId;
                     IReadOnlyList<InkColor> cols = WritingToolResolver.GetSupportedInkColors(tool.GearName);
@@ -300,7 +314,7 @@ namespace StationeryPack.UI
                 }
 
                 bool active = _activeInkColor == col;
-                if (GUI.Button(new Rect(x, y, w, 28f), name, active ? _btnActiveStyle : _btnStyle))
+                if (DrawNotebookButton(new Rect(x, y, w, 28f), name, active ? _btnActiveStyle : _btnStyle))
                 {
                     _activeInkColor = col;
                     NotebookInventoryBridge.PlayGuiClick();
@@ -344,7 +358,7 @@ namespace StationeryPack.UI
                 }
 
                 bool active = er.InstanceId == _selectedEraserInstanceId;
-                if (GUI.Button(new Rect(x, y, w, 28f), label, active ? _btnActiveStyle : _btnStyle))
+                if (DrawNotebookButton(new Rect(x, y, w, 28f), label, active ? _btnActiveStyle : _btnStyle))
                 {
                     _selectedEraserInstanceId = er.InstanceId;
                     NotebookInventoryBridge.PlayGuiClick();
@@ -393,7 +407,7 @@ namespace StationeryPack.UI
 
             float closeW = MeasureButtonWidth("Закрыть [Esc]", 104f);
             float rightX = rect.xMax - 12f - closeW;
-            if (GUI.Button(new Rect(rightX, rect.y + 9f, closeW, 30f), "Закрыть [Esc]", _btnStyle))
+            if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, closeW, 30f), "Закрыть [Esc]", _btnStyle))
             {
                 Close();
             }
@@ -408,13 +422,13 @@ namespace StationeryPack.UI
                 float nextW = MeasureButtonWidth("След. ▶", 80f);
 
                 GUI.enabled = prevEnabled && canPrev;
-                if (GUI.Button(new Rect(rect.x + 12f, rect.y + 9f, prevW, 30f), "◀ Пред.", _btnStyle))
+                if (DrawNotebookButton(new Rect(rect.x + 12f, rect.y + 9f, prevW, 30f), "◀ Пред.", _btnStyle))
                 {
                     TurnPage(-1);
                 }
 
                 GUI.enabled = prevEnabled && canNext;
-                if (GUI.Button(new Rect(rect.x + 18f + prevW, rect.y + 9f, nextW, 30f), "След. ▶", _btnStyle))
+                if (DrawNotebookButton(new Rect(rect.x + 18f + prevW, rect.y + 9f, nextW, 30f), "След. ▶", _btnStyle))
                 {
                     TurnPage(1);
                 }
@@ -425,7 +439,7 @@ namespace StationeryPack.UI
                 rightX -= tearW + 8f;
 
                 GUI.enabled = prevEnabled && _activeNotebook.HasPages;
-                if (GUI.Button(new Rect(rightX, rect.y + 9f, tearW, 30f), tearLabel, confirmingTear ? _btnDangerConfirmStyle : _btnDangerStyle))
+                if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, tearW, 30f), tearLabel, confirmingTear ? _btnDangerConfirmStyle : _btnDangerStyle))
                 {
                     HandleTearPageClicked();
                 }
@@ -438,7 +452,7 @@ namespace StationeryPack.UI
                 rightX -= sewW + 8f;
 
                 GUI.enabled = prevEnabled && _activeNotebook.PageCount < NotebookDocument.MaxPageCount;
-                if (GUI.Button(new Rect(rightX, rect.y + 9f, sewW, 30f), sewLabel, canSew ? _btnActiveStyle : _btnStyle))
+                if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, sewW, 30f), sewLabel, canSew ? _btnActiveStyle : _btnStyle))
                 {
                     HandleAddPaperStackClicked();
                 }
@@ -493,10 +507,45 @@ namespace StationeryPack.UI
             GUI.Label(new Rect(box.x + 14f, box.y + 64f, box.width - 28f, 20f), "Нажми [Esc] для отмены", _statusStyle);
         }
 
+        private bool DrawNotebookButton(Rect rect, string label, GUIStyle? style)
+        {
+            if (GUI.enabled && rect.Contains(GetMouseGuiPosition()))
+            {
+                _hoveringAnyButtonThisFrame = true;
+            }
+
+            return GUI.Button(rect, label, style);
+        }
+
+        private void SetPointerHandCursor(bool useHand)
+        {
+            if (useHand == _isHandCursorActive)
+            {
+                return;
+            }
+
+            _isHandCursorActive = useHand;
+            try
+            {
+                if (useHand && _handCursorTex != null)
+                {
+                    Cursor.SetCursor(_handCursorTex, new Vector2(6f, 1f), CursorMode.Auto);
+                }
+                else
+                {
+                    Cursor.SetCursor(null, Vector2.zero, CursorMode.Auto);
+                }
+            }
+            catch
+            {
+                // Ignore cursor swap failures outside active graphics context
+            }
+        }
+
         private void DrawModeTab(Rect rect, string label, NotebookEditTool tool)
         {
             bool active = _activeTool == tool;
-            if (GUI.Button(rect, label, active ? _btnActiveStyle : _btnStyle))
+            if (DrawNotebookButton(rect, label, active ? _btnActiveStyle : _btnStyle))
             {
                 ResetCanvasDragPartial();
                 _activeTool = tool;
@@ -522,6 +571,7 @@ namespace StationeryPack.UI
             _paperRuleTex ??= MakeSolidTex(new Color(0.72f, 0.77f, 0.81f, 0.92f));
             _paperMarginTex ??= MakeSolidTex(new Color(0.82f, 0.55f, 0.53f, 0.94f));
             _eraserRingTex ??= MakeEraserRingTexture(128);
+            _handCursorTex ??= MakeHandCursorTexture();
 
             if (_stylesValid && _titleStyle != null)
             {
@@ -697,8 +747,75 @@ namespace StationeryPack.UI
             return tex;
         }
 
+        private static Texture2D MakeHandCursorTexture()
+        {
+            // 24x24 classic pointing-hand cursor (hotspot at fingertip x=6, y=1)
+            string[] rows =
+            {
+                "     ##                 ",
+                "    #..#                ",
+                "    #..#                ",
+                "    #..#                ",
+                "    #..#                ",
+                "    #..#                ",
+                "    #..###              ",
+                "    #..#..###           ",
+                "    #..#..#..##         ",
+                "  ###..#..#..#.#        ",
+                " #..#..........#        ",
+                " #...#.........#        ",
+                "  #..#.........#        ",
+                "  #............#        ",
+                "   #...........#        ",
+                "   #..........#         ",
+                "    #.........#         ",
+                "    #........#          ",
+                "     #.......#          ",
+                "     #sssssss#          ",
+                "     #########          ",
+                "                        ",
+                "                        ",
+                "                        "
+            };
+
+            const int size = 24;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Point
+            };
+
+            var pixels = new Color[size * size];
+            Color outline = new(0.10f, 0.11f, 0.13f, 1f);
+            Color fill = Color.white;
+            Color shade = new(0.85f, 0.87f, 0.90f, 1f);
+
+            for (int r = 0; r < size; r++)
+            {
+                string row = rows[r];
+                int texY = size - 1 - r;
+                for (int x = 0; x < size; x++)
+                {
+                    char ch = x < row.Length ? row[x] : ' ';
+                    pixels[texY * size + x] = ch switch
+                    {
+                        '#' => outline,
+                        '.' => fill,
+                        's' => shade,
+                        _ => Color.clear
+                    };
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            return tex;
+        }
+
         private void DisposeRenderTextures()
         {
+            SetPointerHandCursor(false);
             DestroyTex(ref _backdropTex);
             DestroyTex(ref _leatherTex);
             DestroyTex(ref _spineTex);
@@ -713,6 +830,7 @@ namespace StationeryPack.UI
             DestroyTex(ref _btnActiveTex);
             DestroyTex(ref _btnDangerTex);
             DestroyTex(ref _btnDangerConfirmTex);
+            DestroyTex(ref _handCursorTex);
             DisposeCanvasPartial();
             _stylesValid = false;
         }

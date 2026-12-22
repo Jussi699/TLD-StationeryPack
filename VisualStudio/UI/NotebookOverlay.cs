@@ -145,6 +145,7 @@ namespace StationeryPack.UI
 
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
+            SetPointerHandCursor(false);
             ResetCanvasDragPartial();
             OnOverlayClosedPartial();
 
