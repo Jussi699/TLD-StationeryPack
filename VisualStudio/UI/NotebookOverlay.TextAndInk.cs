@@ -80,7 +80,7 @@ namespace StationeryPack.UI
             }
 
             EnsurePageTextStyle();
-            if (!_isTearingPage)
+            if (!IsActionInProgress)
             {
                 HandlePageKeyboardEvents(page);
                 HandlePageMouseEvents(page, pageRect);
@@ -88,7 +88,7 @@ namespace StationeryPack.UI
 
             if (_markupDirty)
             {
-                bool showCaret = _activeTool == NotebookEditTool.WriteText && !_isTearingPage && _lastCaretBlinkState;
+                bool showCaret = _activeTool == NotebookEditTool.WriteText && !IsActionInProgress && _lastCaretBlinkState;
                 _cachedRichMarkup = _textCursor.BuildRichTextMarkup(page, showCaret);
                 _markupDirty = false;
             }
@@ -106,7 +106,7 @@ namespace StationeryPack.UI
             // Overlay freehand ink sketches, manual pen strikethrough lines, and abrasive paper scuffs
             GUI.DrawTexture(pageRect, _canvasBuffer.Texture);
 
-            if (!_isTearingPage)
+            if (!IsActionInProgress)
             {
                 // Live preview line while dragging a straight horizontal/angled strikethrough stroke
                 if (_isDraggingCanvas && _activeTool == NotebookEditTool.StrikeThrough && _activeStroke is { Points.Count: >= 1 })

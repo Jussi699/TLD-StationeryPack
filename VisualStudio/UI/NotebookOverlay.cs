@@ -46,8 +46,17 @@ namespace StationeryPack.UI
         private float _tearStartTime;
         private uint _tearAudioId;
         private const float TearDurationSeconds = 1.35f;
+        private bool _isSewingPages;
+        private bool _pendingNativeSewStart;
+        private float _sewStartTime;
+        private float _sewDurationSeconds = 2.0f;
+        private uint _sewAudioId;
+        private const float DefaultSewDurationSeconds = 2.0f;
+        private const float ScissorsSewDurationSeconds = 1.4f;
         private string _statusMessage = string.Empty;
         private float _statusExpireTime;
+
+        private bool IsActionInProgress => _isTearingPage || _isSewingPages;
 
         public NotebookOverlay(StationerySaveManager saveManager)
         {
@@ -125,7 +134,9 @@ namespace StationeryPack.UI
             return true;
         }
 
-        public void Close()
+        public void Close() => CloseInternal(playCloseSound: true, applyCloseCooldown: true);
+
+        private void CloseInternal(bool playCloseSound, bool applyCloseCooldown)
         {
             if (!_isOpen)
             {
@@ -133,6 +144,7 @@ namespace StationeryPack.UI
             }
 
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
+            NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
             ResetCanvasDragPartial();
             OnOverlayClosedPartial();
 
@@ -140,13 +152,18 @@ namespace StationeryPack.UI
             _isOpen = false;
             _tearConfirmDeadline = 0f;
             _isTearingPage = false;
+            _isSewingPages = false;
+            _pendingNativeSewStart = false;
             _activeNotebook = null;
             _activeTornPage = null;
             _activeItemGuid = string.Empty;
             _activeGearInstanceId = 0;
 
-            ReleaseInputLockOnClose();
-            NotebookInventoryBridge.PlayNotebookCloseSound();
+            ReleaseInputLockOnClose(applyCloseCooldown);
+            if (playCloseSound)
+            {
+                NotebookInventoryBridge.PlayNotebookCloseSound();
+            }
         }
 
         public void OnSceneUnloaded()
@@ -171,6 +188,8 @@ namespace StationeryPack.UI
             _isOpen = true;
             _tearConfirmDeadline = 0f;
             _isTearingPage = false;
+            _isSewingPages = false;
+            _pendingNativeSewStart = false;
             _statusMessage = string.Empty;
             CaptureInputLockOnOpen();
             RefreshAvailableTools(force: true);
@@ -281,7 +300,7 @@ namespace StationeryPack.UI
 
         private void TurnPage(int delta)
         {
-            if (_isTornPageMode || _activeNotebook == null)
+            if (_isTornPageMode || _activeNotebook == null || IsActionInProgress)
             {
                 return;
             }
@@ -298,10 +317,171 @@ namespace StationeryPack.UI
 
         private void HandleAddPaperStackClicked()
         {
-            if (_isTornPageMode || _activeNotebook == null)
+            if (_isTornPageMode || _activeNotebook == null || IsActionInProgress || _pendingNativeSewStart)
             {
                 return;
             }
+
+            if (!NotebookInventoryBridge.CanStartSewingPaperStack(_activeNotebook, out string err))
+            {
+                ShowStatus(err);
+                return;
+            }
+
+            _tearConfirmDeadline = 0f;
+            ResetCanvasDragPartial();
+            _pendingNativeSewStart = true;
+        }
+
+        private void ProcessPendingNativeSewingStart()
+        {
+            if (!_pendingNativeSewStart)
+            {
+                return;
+            }
+
+            _pendingNativeSewStart = false;
+            if (!_isOpen || _isTornPageMode || _activeNotebook == null || IsActionInProgress)
+            {
+                return;
+            }
+
+            if (TryLaunchNativeSewingProgressBar())
+            {
+                return;
+            }
+
+            // Fallback modal progress bar if Panel_GenericProgressBar is unavailable
+            NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
+            _sewDurationSeconds = NotebookInventoryBridge.HasUsableScissors()
+                ? ScissorsSewDurationSeconds
+                : DefaultSewDurationSeconds;
+            _isSewingPages = true;
+            _sewStartTime = Time.realtimeSinceStartup;
+            _sewAudioId = NotebookInventoryBridge.StartSewingLoop();
+        }
+
+        /// <summary>
+        /// Uses TLD's native cancellable <c>Panel_GenericProgressBar</c> so game-time acceleration
+        /// (20 min, or reduced with scissors) and <c>Play_RepairingCloth</c> audio automatically stop
+        /// on completion or cancellation, then reopens the notebook.
+        /// </summary>
+        private bool TryLaunchNativeSewingProgressBar()
+        {
+            try
+            {
+                if (!InterfaceManager.TryGetPanel<Panel_GenericProgressBar>(out Panel_GenericProgressBar? progressBar) ||
+                    progressBar == null)
+                {
+                    return false;
+                }
+
+                int notebookInstanceId = _activeGearInstanceId;
+                string notebookGuid = _activeItemGuid;
+                bool hasScissors = NotebookInventoryBridge.HasUsableScissors();
+                int gameMinutes = hasScissors
+                    ? ScissorsLogic.ComputeAcceleratedMinutes(20, Settings.Settings.Instance.scissorsSpeedBonusPercent, 5)
+                    : 20;
+                float realSeconds = hasScissors ? ScissorsSewDurationSeconds : DefaultSewDurationSeconds;
+                string label = Patches.InventoryNotebookPatches.IsRussianLanguage()
+                    ? "Подшивка страниц..."
+                    : "Sewing pages...";
+
+                // Close notebook and inventory so TimeOfDay is unpaused and progress bar runs cleanly
+                CloseInternal(playCloseSound: false, applyCloseCooldown: false);
+                if (InterfaceManager.TryGetPanel<Panel_Inventory>(out Panel_Inventory? invPanel) &&
+                    invPanel != null && invPanel.IsEnabled())
+                {
+                    invPanel.Enable(false);
+                }
+
+                OnExitDelegate onExit = (Action<bool, bool, float>)((bool success, bool playerCancel, float _) =>
+                {
+                    try
+                    {
+                        if (!success || playerCancel)
+                        {
+                            OpenNotebook(notebookInstanceId, notebookGuid);
+                            ShowStatus("Подшивка страниц отменена.", 2.5f);
+                            return;
+                        }
+
+                        NotebookDocument doc = _saveManager.GetOrCreateNotebook(notebookGuid, notebookInstanceId);
+                        bool sewed = NotebookInventoryBridge.TrySewExtraPaperStack(doc, out string msg);
+                        if (sewed)
+                        {
+                            _saveManager.MarkNotebookDirty(notebookGuid, notebookInstanceId, doc);
+                            _saveManager.FlushDirtyToDisk(purgeDestroyedFiles: false);
+                        }
+
+                        OpenNotebook(notebookInstanceId, notebookGuid);
+                        ShowStatus(msg, 4.0f);
+                    }
+                    catch (Exception ex)
+                    {
+                        MelonLogger.Error($"[{BuildInfo.Name}] Sewing completion callback error: {ex.Message}");
+                    }
+                });
+
+                progressBar.Launch(
+                    label,
+                    realSeconds,
+                    gameMinutes,
+                    0f,
+                    "Play_RepairingCloth",
+                    string.Empty,
+                    supressHeavyBreathing: true,
+                    skipRestoreInHands: false,
+                    onExit);
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MelonLogger.Warning($"[{BuildInfo.Name}] Failed to launch native sewing progress bar: {ex.Message}");
+                return false;
+            }
+        }
+
+        private float GetSewProgress01() =>
+            _isSewingPages
+                ? Mathf.Clamp01((Time.realtimeSinceStartup - _sewStartTime) / Mathf.Max(0.1f, _sewDurationSeconds))
+                : 0f;
+
+        private void CancelSewPagesProgress()
+        {
+            if (!_isSewingPages)
+            {
+                return;
+            }
+
+            _isSewingPages = false;
+            NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
+            NotebookInventoryBridge.PlayGuiClick();
+            ShowStatus("Подшивка страниц отменена.", 2.2f);
+        }
+
+        private void UpdateSewPagesProgress()
+        {
+            if (!_isSewingPages)
+            {
+                return;
+            }
+
+            if (_isTornPageMode || _activeNotebook == null)
+            {
+                _isSewingPages = false;
+                NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
+                return;
+            }
+
+            if (Time.realtimeSinceStartup - _sewStartTime < _sewDurationSeconds)
+            {
+                return;
+            }
+
+            _isSewingPages = false;
+            NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
 
             if (NotebookInventoryBridge.TrySewExtraPaperStack(_activeNotebook, out string msg))
             {
@@ -313,7 +493,7 @@ namespace StationeryPack.UI
 
         private void HandleTearPageClicked()
         {
-            if (_isTornPageMode || _activeNotebook == null || !_activeNotebook.HasPages || _isTearingPage)
+            if (_isTornPageMode || _activeNotebook == null || !_activeNotebook.HasPages || IsActionInProgress)
             {
                 return;
             }

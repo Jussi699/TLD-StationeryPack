@@ -8,9 +8,9 @@
     "MaxHP": 100.0,
     "InitialCondition": "Perfect",
     "InventoryCategory": "Firestarting",
-    "PickUpAudio": "Play_SndInvPaperPickUp",
-    "PutBackAudio": "Play_SndInvPaperPutBack",
-    "StowAudio": "Play_SndInvPaperPutBack",
+    "PickUpAudio": "Play_SndInvPaper",
+    "PutBackAudio": "Play_SndInvPaper",
+    "StowAudio": "Play_SndInvPaper",
     "WornOutAudio": "",
     "InspectOnPickup": false,
     "InspectDistance": 0.25,
@@ -32,10 +32,8 @@
     "NormalModel": "ModelNormal",
     "InspectModel": "ModelInspect"
   },
-  "ModTinderBehaviour": {},
-  "ModBurnableBehaviour": {
-    "BurningMinutes": 5,
-    "BurningMinutesBeforeAllowedToAdd": 0.0,
-    "TempIncrease": 1.0
+  "ModTinderBehaviour": {
+    "SuccessModifier": 0.0,
+    "DurationOffset": 0.0
   }
 }

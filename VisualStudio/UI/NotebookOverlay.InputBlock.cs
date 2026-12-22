@@ -46,9 +46,16 @@ namespace StationeryPack.UI
                 return;
             }
 
+            ProcessPendingNativeSewingStart();
+            if (!_isOpen)
+            {
+                return;
+            }
+
             EnsureCursorUnlocked();
             RefreshAvailableTools(force: false);
             UpdateTearPageProgress();
+            UpdateSewPagesProgress();
             UpdateTextAndInkInputPartial();
         }
 
@@ -106,9 +113,9 @@ namespace StationeryPack.UI
             }
         }
 
-        private void ReleaseInputLockOnClose()
+        private void ReleaseInputLockOnClose(bool applyCloseCooldown = true)
         {
-            _blockInputCooldownUntil = Time.realtimeSinceStartup + 0.18f;
+            _blockInputCooldownUntil = applyCloseCooldown ? Time.realtimeSinceStartup + 0.18f : 0f;
 
             if (!_hadSavedCursorState)
             {

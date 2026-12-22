@@ -47,6 +47,10 @@ namespace StationeryPack.UI
                     {
                         CancelTearPageProgress();
                     }
+                    else if (_isSewingPages)
+                    {
+                        CancelSewPagesProgress();
+                    }
                     else
                     {
                         Close();
@@ -74,7 +78,7 @@ namespace StationeryPack.UI
             Rect bodyRect = new(outerRect.x, topBarRect.yMax + 6f, outerRect.width, bottomBarRect.y - topBarRect.yMax - 12f);
 
             bool prevEnabled = GUI.enabled;
-            if (_isTearingPage)
+            if (IsActionInProgress)
             {
                 GUI.enabled = false;
             }
@@ -89,7 +93,11 @@ namespace StationeryPack.UI
 
             if (_isTearingPage)
             {
-                RenderTearProgressModal(bodyRect);
+                RenderActionProgressModal(bodyRect, "Вырывание страницы...", GetTearProgress01());
+            }
+            else if (_isSewingPages)
+            {
+                RenderActionProgressModal(bodyRect, "Подшивка страниц...", GetSewProgress01());
             }
         }
 
@@ -458,7 +466,7 @@ namespace StationeryPack.UI
             GUI.Label(new Rect(rect.x + 12f, rect.y + 2f, rect.width - 24f, rect.height - 4f), _statusMessage, _statusStyle);
         }
 
-        private void RenderTearProgressModal(Rect bodyRect)
+        private void RenderActionProgressModal(Rect bodyRect, string title, float progress)
         {
             const float modalW = 340f;
             const float modalH = 92f;
@@ -470,13 +478,12 @@ namespace StationeryPack.UI
 
             GUI.DrawTexture(box, _toolbarBgTex);
 
-            float progress = GetTearProgress01();
-            GUI.Label(new Rect(box.x + 14f, box.y + 10f, box.width - 28f, 24f), "Вырывание страницы...", _progressLabelStyle);
+            GUI.Label(new Rect(box.x + 14f, box.y + 10f, box.width - 28f, 24f), title, _progressLabelStyle);
 
             Rect track = new(box.x + 18f, box.y + 42f, box.width - 36f, 16f);
             GUI.DrawTexture(track, _progressTrackTex);
 
-            Rect fill = new(track.x + 2f, track.y + 2f, Mathf.Max(0f, (track.width - 4f) * progress), track.height - 4f);
+            Rect fill = new(track.x + 2f, track.y + 2f, Mathf.Max(0f, (track.width - 4f) * Mathf.Clamp01(progress)), track.height - 4f);
             GUI.DrawTexture(fill, _progressFillTex);
 
             GUI.Label(new Rect(box.x + 14f, box.y + 64f, box.width - 28f, 20f), "Нажми [Esc] для отмены", _statusStyle);

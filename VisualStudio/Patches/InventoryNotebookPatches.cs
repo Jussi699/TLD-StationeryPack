@@ -316,18 +316,61 @@ namespace StationeryPack.Patches
             }
         }
 
-        private static string FormatNotebookPagesBadge(GearItem gi)
+        private static string FormatInlineNotePreview(string preview, int maxChars)
+        {
+            string trimmed = preview.Trim();
+            if (trimmed.Length <= maxChars)
+            {
+                return trimmed;
+            }
+
+            return trimmed[..maxChars].TrimEnd() + "...";
+        }
+
+        private static string FormatInventoryInfoBadge(GearItem gi)
         {
             if (ModMain.SaveMgr == null)
             {
                 return string.Empty;
             }
 
+            bool ru = IsRussianLanguage();
             string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
-            int pages = ModMain.SaveMgr.GetNotebookPageCountFast(guid, gi.m_InstanceID);
-            return IsRussianLanguage()
-                ? $"Страниц: {pages} / {NotebookDocument.MaxPageCount}"
-                : $"Pages: {pages} / {NotebookDocument.MaxPageCount}";
+
+            if (GearNames.IsNotebook(gi.name))
+            {
+                int pages = ModMain.SaveMgr.GetNotebookPageCountFast(guid, gi.m_InstanceID);
+                string baseText = ru
+                    ? $"Страниц: {pages} / {NotebookDocument.MaxPageCount}"
+                    : $"Pages: {pages} / {NotebookDocument.MaxPageCount}";
+
+                string preview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: true);
+                if (string.IsNullOrWhiteSpace(preview))
+                {
+                    return baseText;
+                }
+
+                string shortPreview = FormatInlineNotePreview(preview, maxChars: 24);
+                return ru
+                    ? $"{baseText}    Заметка: «{shortPreview}»"
+                    : $"{baseText}    Note: \"{shortPreview}\"";
+            }
+
+            if (GearNames.IsTornPage(gi.name))
+            {
+                string preview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: false);
+                if (string.IsNullOrWhiteSpace(preview))
+                {
+                    return string.Empty;
+                }
+
+                string shortPreview = FormatInlineNotePreview(preview, maxChars: 36);
+                return ru
+                    ? $"Запись: «{shortPreview}»"
+                    : $"Written: \"{shortPreview}\"";
+            }
+
+            return string.Empty;
         }
 
         [HarmonyPatch]
@@ -349,18 +392,27 @@ namespace StationeryPack.Patches
 
             public static void Postfix(GearItem gi, ref string __result)
             {
-                if (gi == null || ModMain.SaveMgr == null || !GearNames.IsNotebook(gi.name))
+                if (gi == null || ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                if (!GearNames.IsNotebook(gi.name) && !GearNames.IsTornPage(gi.name))
                 {
                     return;
                 }
 
                 try
                 {
-                    __result = FormatNotebookPagesBadge(gi);
+                    string badge = FormatInventoryInfoBadge(gi);
+                    if (!string.IsNullOrEmpty(badge))
+                    {
+                        __result = badge;
+                    }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Ignore info-string formatting errors
+                    MelonLogger.Warning($"[{BuildInfo.Name}] GetItemInfoString hook error: {ex.Message}");
                 }
             }
         }
@@ -381,7 +433,12 @@ namespace StationeryPack.Patches
 
             public static void Postfix(ItemDescriptionPage __instance, GearItem gi)
             {
-                if (__instance == null || gi == null || ModMain.SaveMgr == null || !GearNames.IsNotebook(gi.name))
+                if (__instance == null || gi == null || ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                if (!GearNames.IsNotebook(gi.name) && !GearNames.IsTornPage(gi.name))
                 {
                     return;
                 }
@@ -389,71 +446,21 @@ namespace StationeryPack.Patches
                 try
                 {
                     UILabel? notesLabel = __instance.m_ItemNotesLabel;
-                    if (notesLabel != null)
+                    if (notesLabel == null)
                     {
-                        notesLabel.text = FormatNotebookPagesBadge(gi);
+                        return;
+                    }
+
+                    string badge = FormatInventoryInfoBadge(gi);
+                    if (!string.IsNullOrEmpty(badge))
+                    {
+                        notesLabel.text = badge;
                         notesLabel.gameObject.SetActive(true);
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Ignore transient NGUI label access errors
-                }
-            }
-        }
-
-        [HarmonyPatch]
-        internal static class ItemDescriptionPage_BuildItemDescription_Patch
-        {
-            private static IEnumerable<MethodBase> TargetMethods()
-            {
-                MethodInfo? m = typeof(ItemDescriptionPage).GetMethod(
-                    "BuildItemDescription",
-                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
-                    binder: null,
-                    types: new[] { typeof(GearItem) },
-                    modifiers: null);
-                if (m != null)
-                {
-                    yield return m;
-                }
-            }
-
-            public static void Postfix(GearItem gi, ref string __result)
-            {
-                if (gi == null || ModMain.SaveMgr == null || __result == null)
-                {
-                    return;
-                }
-
-                try
-                {
-                    bool ru = IsRussianLanguage();
-                    string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
-                    if (GearNames.IsNotebook(gi.name))
-                    {
-                        string preview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: true);
-                        if (!string.IsNullOrWhiteSpace(preview))
-                        {
-                            __result += ru
-                                ? $"\n\nЗаметка: «{preview}»"
-                                : $"\n\nNote: \"{preview}\"";
-                        }
-                    }
-                    else if (GearNames.IsTornPage(gi.name))
-                    {
-                        string preview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: false);
-                        if (!string.IsNullOrWhiteSpace(preview))
-                        {
-                            __result += ru
-                                ? $"\n\nЗапись: «{preview}»"
-                                : $"\n\nWritten: \"{preview}\"";
-                        }
-                    }
-                }
-                catch
-                {
-                    // Never break item description rendering on transient errors
+                    MelonLogger.Warning($"[{BuildInfo.Name}] UpdateGearItemDescription notes hook error: {ex.Message}");
                 }
             }
         }

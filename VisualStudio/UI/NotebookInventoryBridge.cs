@@ -217,6 +217,45 @@ namespace StationeryPack.UI
             }
         }
 
+        public static bool CanStartSewingPaperStack(NotebookDocument document, out string failureMessage)
+        {
+            if (!document.CanAddPaperStack(out _))
+            {
+                failureMessage = "В блокноте уже максимум страниц (60).";
+                PlayGuiError();
+                return false;
+            }
+
+            try
+            {
+                Inventory? inv = GameManager.GetInventoryComponent();
+                if (inv?.m_Items == null)
+                {
+                    failureMessage = "Инвентарь недоступен.";
+                    PlayGuiError();
+                    return false;
+                }
+
+                FindSewingSupplies(inv, out GearItem? paperStack, out GearItem? sewingKit, out _);
+                if (paperStack == null || sewingKit == null)
+                {
+                    failureMessage = "Нужны Стопка бумаги и Набор для шитья.";
+                    PlayGuiError();
+                    return false;
+                }
+
+                failureMessage = string.Empty;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MelonLogger.Warning($"[{BuildInfo.Name}] Failed to validate sewing supplies: {ex.Message}");
+                failureMessage = "Не удалось проверить инвентарь.";
+                PlayGuiError();
+                return false;
+            }
+        }
+
         public static bool TrySewExtraPaperStack(NotebookDocument document, out string statusMessage)
         {
             if (!document.CanAddPaperStack(out _))
@@ -235,35 +274,18 @@ namespace StationeryPack.UI
                     return false;
                 }
 
-                GearItem? paperStack = null;
-                GearItem? sewingKit = null;
-                GearItem? scissors = null;
-
-                for (int i = 0; i < inv.m_Items.Count; i++)
-                {
-                    GearItem? gi = inv.m_Items[i]?.m_GearItem;
-                    if (gi == null || gi.GetNormalizedCondition() <= 0.001f)
-                    {
-                        continue;
-                    }
-
-                    if (paperStack == null && GearNames.EqualsGear(gi.name, GearNames.VanillaPaperStack))
-                    {
-                        paperStack = gi;
-                    }
-                    else if (sewingKit == null && GearNames.EqualsGear(gi.name, GearNames.VanillaSewingKit))
-                    {
-                        sewingKit = gi;
-                    }
-                    else if (scissors == null && GearNames.IsScissors(gi.name))
-                    {
-                        scissors = gi;
-                    }
-                }
-
+                FindSewingSupplies(inv, out GearItem? paperStack, out GearItem? sewingKit, out GearItem? scissors);
                 if (paperStack == null || sewingKit == null)
                 {
                     statusMessage = "Нужны Стопка бумаги и Набор для шитья.";
+                    PlayGuiError();
+                    return false;
+                }
+
+                // Consume 1 unit of paper BEFORE mutating the document so a failure can never grant free pages
+                if (!ConsumeOneStackableUnitSafe(inv, paperStack))
+                {
+                    statusMessage = "Не удалось использовать стопку бумаги.";
                     PlayGuiError();
                     return false;
                 }
@@ -274,34 +296,177 @@ namespace StationeryPack.UI
                     return false;
                 }
 
-                inv.DestroyGear(paperStack);
-
                 float sewingMaxHp = sewingKit.GearItemData != null && sewingKit.GearItemData.m_MaxHP > 0f
                     ? sewingKit.GearItemData.m_MaxHP
                     : 100f;
                 sewingKit.Degrade(0.05f * sewingMaxHp);
 
-                int minutes = 20;
+                bool usedScissors = false;
                 if (scissors != null)
                 {
-                    minutes = ScissorsLogic.ComputeAcceleratedMinutes(20, Settings.Settings.Instance.scissorsSpeedBonusPercent, 5);
+                    usedScissors = true;
                     float scMaxHp = scissors.GearItemData != null && scissors.GearItemData.m_MaxHP > 0f
                         ? scissors.GearItemData.m_MaxHP
                         : 100f;
                     scissors.Degrade((ScissorsLogic.CardboardOrPaperWearPercent / 100f) * scMaxHp);
                 }
 
-                TimeOfDay? tod = GameManager.GetTimeOfDayComponent();
-                tod?.Accelerate(0.35f, minutes / 60f, doFadeToBlack: false);
-
                 PlayUiSound("Play_SndInvPaper");
-                statusMessage = $"Подшито +{addedPages} стр. (всего {document.PageCount} / {NotebookDocument.MaxPageCount}).";
+                statusMessage = usedScissors
+                    ? $"Подшито +{addedPages} стр. с ножницами (всего {document.PageCount} / {NotebookDocument.MaxPageCount})."
+                    : $"Подшито +{addedPages} стр. (всего {document.PageCount} / {NotebookDocument.MaxPageCount}).";
                 return true;
             }
             catch (Exception ex)
             {
                 MelonLogger.Error($"[{BuildInfo.Name}] Failed to sew paper stack: {ex.Message}");
                 statusMessage = "Ошибка при подшивке страниц.";
+                return false;
+            }
+        }
+
+        private static void FindSewingSupplies(
+            Inventory inv,
+            out GearItem? paperStack,
+            out GearItem? sewingKit,
+            out GearItem? scissors)
+        {
+            paperStack = null;
+            sewingKit = null;
+            scissors = null;
+
+            for (int i = 0; i < inv.m_Items.Count; i++)
+            {
+                GearItem? gi = inv.m_Items[i]?.m_GearItem;
+                if (gi == null || gi.GetNormalizedCondition() <= 0.001f)
+                {
+                    continue;
+                }
+
+                if (paperStack == null && GearNames.EqualsGear(gi.name, GearNames.VanillaPaperStack))
+                {
+                    paperStack = gi;
+                }
+                else if (sewingKit == null && GearNames.EqualsGear(gi.name, GearNames.VanillaSewingKit))
+                {
+                    sewingKit = gi;
+                }
+                else if (scissors == null && GearNames.IsScissors(gi.name))
+                {
+                    scissors = gi;
+                }
+            }
+        }
+
+        private static bool ContainsGearItem(Inventory inv, GearItem target)
+        {
+            if (inv.m_Items == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < inv.m_Items.Count; i++)
+            {
+                GearItem? gi = inv.m_Items[i]?.m_GearItem;
+                if (gi != null && (gi.Pointer == target.Pointer || gi.m_InstanceID == target.m_InstanceID))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Safely consumes exactly 1 unit from a stackable or single inventory item without crashing in
+        /// Unity 6's <c>GearItem.DisableTextureStreaming</c> when destroying the final unit.
+        /// </summary>
+        private static bool ConsumeOneStackableUnitSafe(Inventory inv, GearItem item)
+        {
+            try
+            {
+                StackableItem? stack = item.m_StackableItem;
+                if (stack != null && stack.m_Units > 1)
+                {
+                    int unitsBefore = stack.m_Units;
+                    try
+                    {
+                        inv.RemoveUnits(item, 1);
+                    }
+                    catch
+                    {
+                        // Fall through to explicit unit decrement below
+                    }
+
+                    if (stack.m_Units >= unitsBefore)
+                    {
+                        stack.m_Units = unitsBefore - 1;
+                    }
+
+                    return stack.m_Units < unitsBefore;
+                }
+
+                // Clear texture-streaming flag before destroying the last unit to avoid Unity 6 NRE in DisableTextureStreaming
+                try
+                {
+                    item.m_IsTextureStreamingDisabled = false;
+                }
+                catch
+                {
+                    // Ignore if property is unavailable on older builds
+                }
+
+                try
+                {
+                    inv.DestroyGear(item);
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] DestroyGear threw on last paper stack, applying safe removal: {ex.Message}");
+                }
+
+                if (!ContainsGearItem(inv, item))
+                {
+                    return true;
+                }
+
+                // Fallback: detach directly from Inventory.m_Items and queue Unity object teardown
+                for (int i = inv.m_Items.Count - 1; i >= 0; i--)
+                {
+                    GearItem? gi = inv.m_Items[i]?.m_GearItem;
+                    if (gi != null && (gi.Pointer == item.Pointer || gi.m_InstanceID == item.m_InstanceID))
+                    {
+                        inv.m_Items.RemoveAt(i);
+                        break;
+                    }
+                }
+
+                try
+                {
+                    item.MarkForNextUpdateDestroy(true);
+                }
+                catch
+                {
+                    // Ignore if method differs
+                }
+
+                try
+                {
+                    if (item.gameObject != null)
+                    {
+                        UnityEngine.Object.Destroy(item.gameObject);
+                    }
+                }
+                catch
+                {
+                    // Ignore already-destroyed GameObject
+                }
+
+                return !ContainsGearItem(inv, item);
+            }
+            catch (Exception ex)
+            {
+                MelonLogger.Warning($"[{BuildInfo.Name}] Failed to consume paper stack unit: {ex.Message}");
                 return false;
             }
         }
@@ -440,6 +605,8 @@ namespace StationeryPack.UI
         public static void PlayPaperTurnSound() => PlayUiSound("Play_MapPageFlip");
 
         public static uint StartPaperTearLoop() => PlayUiSound("Play_HarvestingPaper");
+
+        public static uint StartSewingLoop() => PlayUiSound("Play_RepairingCloth");
 
         public static void StopAudioLoop(ref uint audioId, int fadeOutMs = 120)
         {
