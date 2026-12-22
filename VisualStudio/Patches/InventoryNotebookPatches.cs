@@ -465,6 +465,46 @@ namespace StationeryPack.Patches
             }
         }
 
+        [HarmonyPatch(typeof(PlayerManager), nameof(PlayerManager.InitInspectGearMode))]
+        internal static class PlayerManager_InitInspectGearMode_Patch
+        {
+            public static void Postfix(PlayerManager __instance, Panel_HUD hud)
+            {
+                if (__instance == null || hud == null || ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    GearItem? gi = __instance.GearItemBeingInspected();
+                    if (gi == null || (!GearNames.IsTornPage(gi.name) && !GearNames.IsNotebook(gi.name)))
+                    {
+                        return;
+                    }
+
+                    string badge = FormatInventoryInfoBadge(gi);
+                    UILabel? descLabel = hud.m_InspectMode_Description;
+                    if (descLabel == null || string.IsNullOrEmpty(badge))
+                    {
+                        return;
+                    }
+
+                    string current = descLabel.text ?? string.Empty;
+                    if (!current.Contains(badge, StringComparison.Ordinal))
+                    {
+                        descLabel.text = string.IsNullOrWhiteSpace(current)
+                            ? badge
+                            : $"{current}\n\n{badge}";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] InitInspectGearMode hook error: {ex.Message}");
+                }
+            }
+        }
+
         [HarmonyPatch(typeof(Inventory), nameof(Inventory.DestroyGear), new[] { typeof(GearItem) })]
         internal static class Inventory_DestroyGearItem_Patch
         {

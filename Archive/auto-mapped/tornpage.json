@@ -12,7 +12,7 @@
     "PutBackAudio": "Play_SndInvPaper",
     "StowAudio": "Play_SndInvPaper",
     "WornOutAudio": "",
-    "InspectOnPickup": false,
+    "InspectOnPickup": true,
     "InspectDistance": 0.25,
     "InspectAngles": [
       20.0,
