@@ -1,0 +1,275 @@
+using System.Text;
+
+namespace StationeryPack.Core
+{
+    /// <summary>
+    /// Explains why a text insertion was truncated or blocked by the physical boundaries of a notebook page.
+    /// </summary>
+    public enum TextInsertLimitReason
+    {
+        None = 0,
+        LineWidthReached = 1,
+        PageBottomReached = 2
+    }
+
+    /// <summary>
+    /// Pure page-boundary rules enforcing strict 1:1 logical-to-ruled lines (no auto-wrapping
+    /// past the right margin and no adding lines or moving the cursor past the bottom ruled line).
+    /// </summary>
+    public static class NotebookPageBounds
+    {
+        /// <summary>
+        /// Counts logical lines separated by <c>\n</c> (an empty page counts as 1 line).
+        /// </summary>
+        public static int CountLines(string? plainText)
+        {
+            if (string.IsNullOrEmpty(plainText))
+            {
+                return 1;
+            }
+
+            int lines = 1;
+            for (int i = 0; i < plainText.Length; i++)
+            {
+                if (plainText[i] == '\n')
+                {
+                    lines++;
+                }
+            }
+            return lines;
+        }
+
+        /// <summary>
+        /// Returns the zero-based logical line index containing <paramref name="caretIndex"/>.
+        /// </summary>
+        public static int GetLineIndexAt(string? plainText, int caretIndex)
+        {
+            if (string.IsNullOrEmpty(plainText) || caretIndex <= 0)
+            {
+                return 0;
+            }
+
+            int limit = Math.Min(caretIndex, plainText.Length);
+            int line = 0;
+            for (int i = 0; i < limit; i++)
+            {
+                if (plainText[i] == '\n')
+                {
+                    line++;
+                }
+            }
+            return line;
+        }
+
+        /// <summary>
+        /// Returns the highest caret index allowed so the cursor stays within the first
+        /// <paramref name="maxVisibleLines"/> ruled lines of the sheet.
+        /// </summary>
+        public static int GetMaxCaretIndexForVisibleLines(string? plainText, int maxVisibleLines)
+        {
+            if (string.IsNullOrEmpty(plainText))
+            {
+                return 0;
+            }
+
+            int allowedLines = Math.Max(1, maxVisibleLines);
+            int seenNewlines = 0;
+            for (int i = 0; i < plainText.Length; i++)
+            {
+                if (plainText[i] == '\n')
+                {
+                    seenNewlines++;
+                    if (seenNewlines >= allowedLines)
+                    {
+                        return i;
+                    }
+                }
+            }
+
+            return plainText.Length;
+        }
+
+        /// <summary>
+        /// Finds the inclusive start and exclusive end indices of the logical line containing <paramref name="caretIndex"/>.
+        /// </summary>
+        public static void GetLineBoundsAt(string plainText, int caretIndex, out int lineStart, out int lineEnd)
+        {
+            int clamped = Math.Clamp(caretIndex, 0, plainText.Length);
+            lineStart = clamped;
+            while (lineStart > 0 && plainText[lineStart - 1] != '\n')
+            {
+                lineStart--;
+            }
+
+            lineEnd = clamped;
+            while (lineEnd < plainText.Length && plainText[lineEnd] != '\n')
+            {
+                lineEnd++;
+            }
+        }
+
+        /// <summary>
+        /// Filters <paramref name="incomingText"/> so inserting it at <paramref name="caretIndex"/>
+        /// never causes any line to exceed <paramref name="maxLineWidth"/> and never pushes the
+        /// total line count past <paramref name="maxVisibleLines"/>.
+        /// </summary>
+        public static string FilterInsertionToPageBounds(
+            string? existingPlainText,
+            int caretIndex,
+            string? incomingText,
+            int maxVisibleLines,
+            float maxLineWidth,
+            Func<string, float> measureLineWidth,
+            out TextInsertLimitReason limitReason)
+        {
+            limitReason = TextInsertLimitReason.None;
+            if (string.IsNullOrEmpty(incomingText))
+            {
+                return string.Empty;
+            }
+
+            string existing = existingPlainText ?? string.Empty;
+            int clampedMaxLines = Math.Max(1, maxVisibleLines);
+            int maxVisibleCaret = GetMaxCaretIndexForVisibleLines(existing, clampedMaxLines);
+            int safeCaret = Math.Clamp(caretIndex, 0, maxVisibleCaret);
+
+            GetLineBoundsAt(existing, safeCaret, out int lineStart, out int lineEnd);
+            string prefix = existing[lineStart..safeCaret];
+            string suffix = existing[safeCaret..lineEnd];
+            int currentTotalLines = CountLines(existing);
+
+            // Fast path: single-line insertion (normal typing, Tab, single-line paste)
+            if (!incomingText.Contains('\n'))
+            {
+                return FitSegmentWithinWidth(prefix, suffix, incomingText, maxLineWidth, measureLineWidth, out limitReason);
+            }
+
+            // Multi-line insertion (Enter or multi-line clipboard paste)
+            string[] segments = incomingText.Split('\n');
+            int remainingNewLines = Math.Max(0, clampedMaxLines - currentTotalLines);
+
+            if (remainingNewLines == 0)
+            {
+                limitReason = TextInsertLimitReason.PageBottomReached;
+                if (segments[0].Length == 0)
+                {
+                    return string.Empty;
+                }
+
+                return FitSegmentWithinWidth(prefix, suffix, segments[0], maxLineWidth, measureLineWidth, out _);
+            }
+
+            int segmentsToTake = Math.Min(segments.Length, remainingNewLines + 1);
+            if (segmentsToTake < segments.Length)
+            {
+                limitReason = TextInsertLimitReason.PageBottomReached;
+            }
+
+            var result = new StringBuilder(incomingText.Length);
+            for (int i = 0; i < segmentsToTake; i++)
+            {
+                if (i > 0)
+                {
+                    result.Append('\n');
+                }
+
+                string segPrefix = i == 0 ? prefix : string.Empty;
+                string segSuffix = i == segmentsToTake - 1 ? suffix : string.Empty;
+                string fitted = FitSegmentWithinWidth(
+                    segPrefix,
+                    segSuffix,
+                    segments[i],
+                    maxLineWidth,
+                    measureLineWidth,
+                    out TextInsertLimitReason segLimit);
+
+                result.Append(fitted);
+                if (segLimit == TextInsertLimitReason.LineWidthReached && limitReason == TextInsertLimitReason.None)
+                {
+                    limitReason = TextInsertLimitReason.LineWidthReached;
+                }
+            }
+
+            return result.ToString();
+        }
+
+        private static string FitSegmentWithinWidth(
+            string prefix,
+            string suffix,
+            string segment,
+            float maxLineWidth,
+            Func<string, float> measureLineWidth,
+            out TextInsertLimitReason limitReason)
+        {
+            limitReason = TextInsertLimitReason.None;
+            if (string.IsNullOrEmpty(segment))
+            {
+                return string.Empty;
+            }
+
+            if (maxLineWidth <= 1f)
+            {
+                limitReason = TextInsertLimitReason.LineWidthReached;
+                return string.Empty;
+            }
+
+            // Fast check if the entire segment fits at once
+            string fullCandidate = string.Concat(prefix, segment, suffix);
+            if (measureLineWidth(fullCandidate) <= maxLineWidth)
+            {
+                return segment;
+            }
+
+            limitReason = TextInsertLimitReason.LineWidthReached;
+            if (segment.Length == 1)
+            {
+                return string.Empty;
+            }
+
+            var accepted = new StringBuilder(segment.Length);
+            for (int i = 0; i < segment.Length; i++)
+            {
+                accepted.Append(segment[i]);
+                string candidate = string.Concat(prefix, accepted.ToString(), suffix);
+                if (measureLineWidth(candidate) > maxLineWidth)
+                {
+                    accepted.Length--;
+                    break;
+                }
+            }
+
+            return accepted.ToString();
+        }
+
+        /// <summary>
+        /// Checks whether removing the newline at <paramref name="newlineIndex"/> (via Backspace at column 0
+        /// or Delete at end-of-line) would keep the merged line within <paramref name="maxLineWidth"/>.
+        /// </summary>
+        public static bool CanRemoveNewlineWithinWidth(
+            string? existingPlainText,
+            int newlineIndex,
+            float maxLineWidth,
+            Func<string, float> measureLineWidth)
+        {
+            if (string.IsNullOrEmpty(existingPlainText) ||
+                newlineIndex < 0 ||
+                newlineIndex >= existingPlainText.Length ||
+                existingPlainText[newlineIndex] != '\n')
+            {
+                return true;
+            }
+
+            GetLineBoundsAt(existingPlainText, newlineIndex, out int prevStart, out _);
+            GetLineBoundsAt(existingPlainText, newlineIndex + 1, out _, out int nextEnd);
+
+            string prevLine = existingPlainText[prevStart..newlineIndex];
+            string nextLine = existingPlainText[(newlineIndex + 1)..nextEnd];
+            if (nextLine.Length == 0 || prevLine.Length == 0)
+            {
+                return true;
+            }
+
+            return measureLineWidth(string.Concat(prevLine, nextLine)) <= maxLineWidth;
+        }
+    }
+}

@@ -8,12 +8,18 @@ namespace StationeryPack.UI
     public sealed partial class NotebookOverlay
     {
         private const int CharsPerWearTick = 40;
+        private static readonly string MultiLinePitchProbe = BuildPitchProbe(RuledPaperLayout.SampleLineCount);
 
         private readonly NotebookTextCursor _textCursor = new();
         private readonly NotebookCanvasBuffer _canvasBuffer = new();
 
         private GUIStyle? _richPageTextStyle;
+        private GUIStyle? _measureLineStyle;
         private int _cachedFontSize;
+        private float _cachedSingleLineHeight;
+        private float _cachedLinePitch;
+        private float _cachedCaretReserveWidth = 8f;
+        private bool _lineMetricsMeasured;
         private string _cachedRichMarkup = string.Empty;
         private bool _markupDirty = true;
         private bool _lastCaretBlinkState;
@@ -69,6 +75,8 @@ namespace StationeryPack.UI
         {
             _canvasBuffer.Dispose();
             _richPageTextStyle = null;
+            _measureLineStyle = null;
+            _lineMetricsMeasured = false;
         }
 
         partial void RenderPageCanvasAndTextPartial(Rect pageRect)
@@ -80,9 +88,25 @@ namespace StationeryPack.UI
             }
 
             EnsurePageTextStyle();
+            RuledPaperLayout paperLayout = RuledPaperLayout.Compute(
+                pageRect.width,
+                pageRect.height,
+                _cachedSingleLineHeight,
+                _cachedLinePitch);
+
+            // Draw pixel-sharp horizontal rules and vertical margin aligned with the active font's exact line pitch
+            RenderPaperRuleGrid(pageRect, paperLayout);
+
+            int prevCaret = _textCursor.CaretIndex;
+            _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
+            if (_textCursor.CaretIndex != prevCaret)
+            {
+                _markupDirty = true;
+            }
+
             if (!IsActionInProgress)
             {
-                HandlePageKeyboardEvents(page);
+                HandlePageKeyboardEvents(page, paperLayout);
                 HandlePageMouseEvents(page, pageRect);
             }
 
@@ -93,13 +117,12 @@ namespace StationeryPack.UI
                 _markupDirty = false;
             }
 
-            // Inner ruled margin area for typed journal notes
-            float leftMargin = pageRect.width * 0.105f;
+            // Inner ruled margin area aligned 1:1 with the rendered horizontal paper lines
             Rect textRect = new(
-                pageRect.x + leftMargin,
-                pageRect.y + 18f,
-                pageRect.width - leftMargin - 18f,
-                pageRect.height - 32f);
+                Mathf.Round(pageRect.x + paperLayout.TextLeftOffset),
+                Mathf.Round(pageRect.y + paperLayout.TextTopOffset),
+                paperLayout.TextWidth,
+                paperLayout.TextHeight);
 
             GUI.Label(textRect, _cachedRichMarkup, _richPageTextStyle);
 
@@ -124,7 +147,7 @@ namespace StationeryPack.UI
             }
         }
 
-        private void HandlePageKeyboardEvents(NotebookPageContent page)
+        private void HandlePageKeyboardEvents(NotebookPageContent page, in RuledPaperLayout paperLayout)
         {
             Event? ev = Event.current;
             if (ev == null || ev.type != EventType.KeyDown)
@@ -176,36 +199,47 @@ namespace StationeryPack.UI
                 return;
             }
 
-            // Cursor navigation keys
+            int maxVisibleLines = paperLayout.VisibleLineCount;
+
+            // Cursor navigation keys (clamped strictly inside visible ruled lines)
             switch (ev.keyCode)
             {
                 case KeyCode.LeftArrow:
                     _textCursor.MoveHorizontal(page, -1);
+                    _textCursor.ClampToVisibleLines(page, maxVisibleLines);
                     _markupDirty = true;
                     ev.Use();
                     return;
                 case KeyCode.RightArrow:
                     _textCursor.MoveHorizontal(page, 1);
+                    _textCursor.ClampToVisibleLines(page, maxVisibleLines);
                     _markupDirty = true;
                     ev.Use();
                     return;
                 case KeyCode.UpArrow:
                     _textCursor.MoveVertical(page, -1);
+                    _textCursor.ClampToVisibleLines(page, maxVisibleLines);
                     _markupDirty = true;
                     ev.Use();
                     return;
                 case KeyCode.DownArrow:
-                    _textCursor.MoveVertical(page, 1);
-                    _markupDirty = true;
+                    if (NotebookPageBounds.GetLineIndexAt(page.GetPlainText(), _textCursor.CaretIndex) + 1 < maxVisibleLines)
+                    {
+                        _textCursor.MoveVertical(page, 1);
+                        _textCursor.ClampToVisibleLines(page, maxVisibleLines);
+                        _markupDirty = true;
+                    }
                     ev.Use();
                     return;
                 case KeyCode.Home:
                     _textCursor.MoveToLineStart(page);
+                    _textCursor.ClampToVisibleLines(page, maxVisibleLines);
                     _markupDirty = true;
                     ev.Use();
                     return;
                 case KeyCode.End:
                     _textCursor.MoveToLineEnd(page);
+                    _textCursor.ClampToVisibleLines(page, maxVisibleLines);
                     _markupDirty = true;
                     ev.Use();
                     return;
@@ -236,6 +270,33 @@ namespace StationeryPack.UI
                 }
 
                 ErasePermission perm = GetCurrentErasePermission();
+                string plainBeforeDelete = page.GetPlainText();
+                int deleteTargetIdx = ev.keyCode == KeyCode.Backspace
+                    ? _textCursor.CaretIndex - 1
+                    : _textCursor.CaretIndex;
+                int maxVisibleCaret = NotebookPageBounds.GetMaxCaretIndexForVisibleLines(plainBeforeDelete, maxVisibleLines);
+                float maxLineWidth = Mathf.Max(20f, paperLayout.TextWidth - _cachedCaretReserveWidth);
+
+                if (ev.keyCode == KeyCode.Delete && deleteTargetIdx >= maxVisibleCaret)
+                {
+                    ev.Use();
+                    return;
+                }
+
+                if (deleteTargetIdx >= 0 &&
+                    deleteTargetIdx < plainBeforeDelete.Length &&
+                    plainBeforeDelete[deleteTargetIdx] == '\n' &&
+                    !NotebookPageBounds.CanRemoveNewlineWithinWidth(
+                        plainBeforeDelete,
+                        deleteTargetIdx,
+                        maxLineWidth,
+                        MeasurePlainLineWidth))
+                {
+                    ShowStatus("Строка выше заполнена до правого края.", 1.5f);
+                    ev.Use();
+                    return;
+                }
+
                 bool ok = ev.keyCode == KeyCode.Backspace
                     ? _textCursor.TryBackspace(
                         page, perm.CanErasePencil, perm.CanErasePen, perm.LeavesPaperScuffOnPen,
@@ -282,7 +343,7 @@ namespace StationeryPack.UI
                 string clip = SanitizeClipboardText(GUIUtility.systemCopyBuffer);
                 if (!string.IsNullOrEmpty(clip))
                 {
-                    TryInsertTypedString(page, clip);
+                    TryInsertTypedString(page, clip, paperLayout);
                 }
                 ev.Use();
                 return;
@@ -290,21 +351,21 @@ namespace StationeryPack.UI
 
             if (ev.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
             {
-                TryInsertTypedString(page, "\n");
+                TryInsertTypedString(page, "\n", paperLayout);
                 ev.Use();
                 return;
             }
 
             if (ev.keyCode == KeyCode.Tab)
             {
-                TryInsertTypedString(page, "    ");
+                TryInsertTypedString(page, "    ", paperLayout);
                 ev.Use();
                 return;
             }
 
             if (!ctrl && !ev.alt && ev.character != '\0' && !char.IsControl(ev.character))
             {
-                TryInsertTypedString(page, ev.character.ToString());
+                TryInsertTypedString(page, ev.character.ToString(), paperLayout);
                 ev.Use();
                 return;
             }
@@ -413,7 +474,7 @@ namespace StationeryPack.UI
             }
         }
 
-        private void TryInsertTypedString(NotebookPageContent page, string text)
+        private void TryInsertTypedString(NotebookPageContent page, string text, in RuledPaperLayout paperLayout)
         {
             if (!TryResolveActiveWriter(out InventoryToolItem writer, out WritingInstrumentKind instKind))
             {
@@ -421,10 +482,52 @@ namespace StationeryPack.UI
                 return;
             }
 
-            _textCursor.InsertAtCaret(page, text, _activeInkColor, instKind);
-            RegisterTypedCharactersWear(writer, text.Length);
-            MarkActiveContentDirty();
-            _markupDirty = true;
+            float maxLineWidth = Mathf.Max(20f, paperLayout.TextWidth - _cachedCaretReserveWidth);
+            string filtered = NotebookPageBounds.FilterInsertionToPageBounds(
+                page.GetPlainText(),
+                _textCursor.CaretIndex,
+                text,
+                paperLayout.VisibleLineCount,
+                maxLineWidth,
+                MeasurePlainLineWidth,
+                out TextInsertLimitReason limitReason);
+
+            if (!string.IsNullOrEmpty(filtered))
+            {
+                _textCursor.InsertAtCaret(page, filtered, _activeInkColor, instKind);
+                _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
+                RegisterTypedCharactersWear(writer, filtered.Length);
+                MarkActiveContentDirty();
+                _markupDirty = true;
+            }
+
+            if (limitReason == TextInsertLimitReason.PageBottomReached)
+            {
+                ShowStatus(
+                    _isTornPageMode
+                        ? "Достигнут низ листа."
+                        : "Достигнут низ страницы — перелистни на следующую.",
+                    1.8f);
+            }
+            else if (limitReason == TextInsertLimitReason.LineWidthReached && string.IsNullOrEmpty(filtered))
+            {
+                ShowStatus("Достигнут правый край строки (Enter — новая строка).", 1.5f);
+            }
+        }
+
+        private float MeasurePlainLineWidth(string lineText)
+        {
+            if (string.IsNullOrEmpty(lineText))
+            {
+                return 0f;
+            }
+
+            if (_measureLineStyle != null)
+            {
+                return _measureLineStyle.CalcSize(new GUIContent(lineText)).x;
+            }
+
+            return lineText.Length * (_cachedFontSize * 0.6f);
         }
 
         private void ApplyCanvasEraseAt(NotebookPageContent page, PagePoint normPt)
@@ -522,21 +625,62 @@ namespace StationeryPack.UI
         private void EnsurePageTextStyle()
         {
             int targetSize = Mathf.Clamp(Mathf.RoundToInt(Settings.Settings.Instance.notebookFontSize), 14, 28);
-            if (_richPageTextStyle != null && _cachedFontSize == targetSize)
+            if (_richPageTextStyle == null || _measureLineStyle == null || _cachedFontSize != targetSize)
             {
-                return;
+                _cachedFontSize = targetSize;
+                _richPageTextStyle = new GUIStyle(GUI.skin.label)
+                {
+                    richText = true,
+                    wordWrap = false,
+                    clipping = TextClipping.Clip,
+                    fontSize = targetSize,
+                    alignment = TextAnchor.UpperLeft,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    margin = new RectOffset(0, 0, 0, 0),
+                    border = new RectOffset(0, 0, 0, 0)
+                };
+                _richPageTextStyle.normal.textColor = new Color(0.15f, 0.15f, 0.16f, 1f);
+
+                _measureLineStyle = new GUIStyle(_richPageTextStyle)
+                {
+                    richText = false,
+                    wordWrap = false
+                };
+
+                _lineMetricsMeasured = false;
+                _markupDirty = true;
             }
 
-            _cachedFontSize = targetSize;
-            _richPageTextStyle = new GUIStyle(GUI.skin.label)
+            if (!_lineMetricsMeasured && _richPageTextStyle != null && _measureLineStyle != null)
             {
-                richText = true,
-                wordWrap = true,
-                fontSize = targetSize,
-                alignment = TextAnchor.UpperLeft
-            };
-            _richPageTextStyle.normal.textColor = new Color(0.15f, 0.15f, 0.16f, 1f);
-            _markupDirty = true;
+                float h1 = _measureLineStyle.CalcSize(new GUIContent("Ау")).y;
+                float hSample = _measureLineStyle.CalcSize(new GUIContent(MultiLinePitchProbe)).y;
+                _cachedLinePitch = RuledPaperLayout.ComputeExactLinePitch(
+                    h1,
+                    hSample,
+                    RuledPaperLayout.SampleLineCount,
+                    targetSize);
+                _cachedSingleLineHeight = h1 >= 10f ? h1 : _cachedLinePitch;
+
+                float caretW = _measureLineStyle.CalcSize(new GUIContent("|")).x;
+                _cachedCaretReserveWidth = Mathf.Max(6f, Mathf.Ceil(caretW) + 4f);
+
+                _lineMetricsMeasured = h1 >= 10f && hSample > h1;
+            }
+        }
+
+        private static string BuildPitchProbe(int lineCount)
+        {
+            var sb = new StringBuilder(lineCount * 3);
+            for (int i = 0; i < lineCount; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append('\n');
+                }
+                sb.Append("Ау");
+            }
+            return sb.ToString();
         }
 
         private float ComputeNormalizedEraseRadius() =>

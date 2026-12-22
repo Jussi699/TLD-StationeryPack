@@ -22,6 +22,21 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
+        /// Clamps <see cref="CaretIndex"/> so the cursor cannot move below the last visible ruled line on the sheet.
+        /// </summary>
+        public void ClampToVisibleLines(NotebookPageContent? page, int maxVisibleLines)
+        {
+            if (page == null)
+            {
+                CaretIndex = 0;
+                return;
+            }
+
+            int maxIndex = NotebookPageBounds.GetMaxCaretIndexForVisibleLines(page.GetPlainText(), maxVisibleLines);
+            CaretIndex = Math.Clamp(CaretIndex, 0, maxIndex);
+        }
+
+        /// <summary>
         /// Inserts text at <see cref="CaretIndex"/> using the active pigment and instrument, coalescing adjacent compatible runs.
         /// </summary>
         public void InsertAtCaret(

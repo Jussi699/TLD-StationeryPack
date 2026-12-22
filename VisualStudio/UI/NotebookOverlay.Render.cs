@@ -10,6 +10,8 @@ namespace StationeryPack.UI
         private Texture2D? _leatherTex;
         private Texture2D? _spineTex;
         private Texture2D? _paperTex;
+        private Texture2D? _paperRuleTex;
+        private Texture2D? _paperMarginTex;
         private Texture2D? _eraserRingTex;
         private Texture2D? _toolbarBgTex;
         private Texture2D? _progressTrackTex;
@@ -513,7 +515,9 @@ namespace StationeryPack.UI
             _btnNormalTex ??= MakeSolidTex(new Color(0.22f, 0.23f, 0.26f, 1f));
             _btnActiveTex ??= MakeSolidTex(new Color(0.25f, 0.44f, 0.34f, 1f));
             _btnDangerTex ??= MakeSolidTex(new Color(0.58f, 0.18f, 0.18f, 1f));
-            _paperTex ??= MakeRuledPaperTexture(512, 640);
+            _paperTex ??= MakePaperBaseTexture(128, 128);
+            _paperRuleTex ??= MakeSolidTex(new Color(0.72f, 0.77f, 0.81f, 0.92f));
+            _paperMarginTex ??= MakeSolidTex(new Color(0.82f, 0.55f, 0.53f, 0.94f));
             _eraserRingTex ??= MakeEraserRingTexture(128);
 
             if (_stylesValid && _titleStyle != null)
@@ -588,7 +592,7 @@ namespace StationeryPack.UI
             return tex;
         }
 
-        private static Texture2D MakeRuledPaperTexture(int w, int h)
+        private static Texture2D MakePaperBaseTexture(int w, int h)
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: false)
             {
@@ -598,31 +602,49 @@ namespace StationeryPack.UI
 
             var pixels = new Color[w * h];
             Color cream = new(0.91f, 0.88f, 0.80f, 1f);
-            Color ruleCol = new(0.73f, 0.77f, 0.80f, 1f);
-            Color marginCol = new(0.82f, 0.56f, 0.54f, 1f);
-            int marginX = (int)(w * 0.085f);
-
             for (int y = 0; y < h; y++)
             {
-                bool isRule = y < h - 42 && y > 24 && (y % 28 == 0);
+                // Subtle warm handmade-paper shading without baked horizontal rules
+                float vShade = 1f - 0.015f * Mathf.Abs((y / (float)(h - 1)) - 0.5f);
                 for (int x = 0; x < w; x++)
                 {
-                    Color col = cream;
-                    if (isRule)
-                    {
-                        col = ruleCol;
-                    }
-                    if (Math.Abs(x - marginX) <= 1)
-                    {
-                        col = marginCol;
-                    }
-                    pixels[y * w + x] = col;
+                    int hash = ((x * 73856093) ^ (y * 19349663)) & 0xFF;
+                    float grain = ((hash / 255f) - 0.5f) * 0.012f;
+                    pixels[y * w + x] = new Color(
+                        Mathf.Clamp01(cream.r * vShade + grain),
+                        Mathf.Clamp01(cream.g * vShade + grain),
+                        Mathf.Clamp01(cream.b * vShade + grain),
+                        1f);
                 }
             }
 
             tex.SetPixels(pixels);
             tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
             return tex;
+        }
+
+        private void RenderPaperRuleGrid(Rect pageRect, in RuledPaperLayout layout)
+        {
+            if (_paperRuleTex != null)
+            {
+                float maxRuleY = pageRect.yMax - 8f;
+                for (int i = 0; i < layout.VisibleLineCount; i++)
+                {
+                    float y = pageRect.y + layout.GetRuleOffsetY(i);
+                    if (y > maxRuleY)
+                    {
+                        break;
+                    }
+
+                    GUI.DrawTexture(new Rect(pageRect.x, y, pageRect.width, 1f), _paperRuleTex);
+                }
+            }
+
+            if (_paperMarginTex != null)
+            {
+                float mx = Mathf.Round(pageRect.x + layout.MarginLineOffsetX);
+                GUI.DrawTexture(new Rect(mx, pageRect.y, 2f, pageRect.height), _paperMarginTex);
+            }
         }
 
         private static Texture2D MakeEraserRingTexture(int size)
@@ -677,6 +699,8 @@ namespace StationeryPack.UI
             DestroyTex(ref _leatherTex);
             DestroyTex(ref _spineTex);
             DestroyTex(ref _paperTex);
+            DestroyTex(ref _paperRuleTex);
+            DestroyTex(ref _paperMarginTex);
             DestroyTex(ref _eraserRingTex);
             DestroyTex(ref _toolbarBgTex);
             DestroyTex(ref _progressTrackTex);
