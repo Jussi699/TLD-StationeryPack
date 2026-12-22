@@ -88,8 +88,8 @@
     "Russian": "Кожаный походный блокнот"
   },
   "GAMEPLAY_SP_NotebookDesc": {
-    "English": "A hand-stitched field notebook bound in cured leather. Holds 20 pages initially and can be expanded up to 60 pages with extra paper stacks and a sewing kit. Pages can be flipped, written on with pens or pencils, or torn out.",
-    "Russian": "Самодельный походный блокнот в обложке из высушенной кожи. Вмещает 20 страниц с возможностью подшить новые листы стопкой бумаги и швейным набором (до 60 страниц). Страницы можно листать, исписывать и вырывать."
+    "English": "A hand-stitched field notebook bound in cured leather. Holds up to 60 pages, with extra sheets able to be sewn in using a stack of papers and a sewing kit.",
+    "Russian": "Самодельный походный блокнот в обложке из высушенной кожи. Вмещает до 60 страниц с возможностью подшить новые листы стопкой бумаги и швейным набором."
   },
   "GAMEPLAY_SP_TornPage": {
     "English": "Torn Notebook Page",
@@ -120,7 +120,7 @@
     "Russian": "Нож из ножниц"
   },
   "GAMEPLAY_SP_ScissorKnifeDesc": {
-    "English": "A makeshift survival shiv made by binding two scissor blades together with cloth. Performs all utility tasks of a regular knife, though its light blades deal less damage than any standard knife during wildlife struggles.",
-    "Russian": "Самодельный нож из двух скреплённых лезвий от ножниц с обмотанной тканью рукоятью. Выполняет все бытовые и рабочие функции обычного ножа, однако в схватке с хищниками наносит меньше урона, чем любой другой нож."
+    "English": "A makeshift survival shiv made by binding two scissor blades together with cloth. Performs all everyday utility tasks of a regular knife, though it is less effective in wildlife struggles than any other knife.",
+    "Russian": "Самодельный нож из двух скреплённых лезвий от ножниц с обмотанной тканью рукоятью. Выполняет все бытовые и рабочие функции обычного ножа, однако в схватке с хищниками менее эффективен, чем любой другой нож."
   }
 }
