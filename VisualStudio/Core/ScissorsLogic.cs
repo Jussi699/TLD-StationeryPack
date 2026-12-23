@@ -14,6 +14,40 @@ namespace StationeryPack.Core
     }
 
     /// <summary>
+    /// Configurable wear rates for Household Scissors across materials and emergency carcass harvesting.
+    /// </summary>
+    public readonly record struct ScissorsWearProfile(
+        float ClothWearPercent,
+        float PaperWearPercent,
+        float LeatherWearPercent,
+        float CarcassWearPerHourPercent)
+    {
+        /// <summary>Factory default scissors wear values.</summary>
+        public static ScissorsWearProfile Default { get; } = new(
+            ClothWearPercent: ScissorsLogic.ClothWearPercent,
+            PaperWearPercent: ScissorsLogic.CardboardOrPaperWearPercent,
+            LeatherWearPercent: ScissorsLogic.LeatherWearPercent,
+            CarcassWearPerHourPercent: ScissorsLogic.CarcassHarvestWearPerHourPercent);
+
+        /// <summary>
+        /// Builds a clamped wear profile from the active <see cref="Settings.Settings"/> instance.
+        /// </summary>
+        public static ScissorsWearProfile FromSettings(Settings.Settings? settings)
+        {
+            if (settings == null)
+            {
+                return Default;
+            }
+
+            return new ScissorsWearProfile(
+                ClothWearPercent: Math.Clamp(settings.scissorsClothWearPercent, 0.1f, 25f),
+                PaperWearPercent: Math.Clamp(settings.scissorsPaperWearPercent, 0.1f, 35f),
+                LeatherWearPercent: Math.Clamp(settings.scissorsLeatherWearPercent, 0.1f, 50f),
+                CarcassWearPerHourPercent: Math.Clamp(settings.scissorsCarcassWearPerHourPercent, 1f, 150f));
+        }
+    }
+
+    /// <summary>
     /// Pure domain balance calculations for Household Scissors, Improvised Scissor Knife,
     /// and Pencil map-surveying durability wear.
     /// </summary>
@@ -214,17 +248,27 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
-        /// Returns durability wear percentage inflicted on scissors for a given material kind and unit count.
-        /// Leather and thick cardboard dull scissors significantly faster than soft cloth.
+        /// Returns durability wear percentage inflicted on scissors for a given material kind and unit count
+        /// using factory defaults.
         /// </summary>
-        public static float GetWearForMaterial(ScissorsMaterialKind material, int units = 1)
+        public static float GetWearForMaterial(ScissorsMaterialKind material, int units = 1) =>
+            GetWearForMaterial(material, units, ScissorsWearProfile.Default);
+
+        /// <summary>
+        /// Returns durability wear percentage inflicted on scissors for a given material kind and unit count
+        /// using the configured <see cref="ScissorsWearProfile"/>.
+        /// </summary>
+        public static float GetWearForMaterial(
+            ScissorsMaterialKind material,
+            int units,
+            in ScissorsWearProfile wearProfile)
         {
             int count = Math.Max(1, units);
             float perUnit = material switch
             {
-                ScissorsMaterialKind.SoftCloth => ClothWearPercent,
-                ScissorsMaterialKind.PaperOrCardboard => CardboardOrPaperWearPercent,
-                ScissorsMaterialKind.ToughLeather => LeatherWearPercent,
+                ScissorsMaterialKind.SoftCloth => wearProfile.ClothWearPercent,
+                ScissorsMaterialKind.PaperOrCardboard => wearProfile.PaperWearPercent,
+                ScissorsMaterialKind.ToughLeather => wearProfile.LeatherWearPercent,
                 _ => 0f
             };
             return perUnit * count;
@@ -367,11 +411,28 @@ namespace StationeryPack.Core
         /// <summary>
         /// Computes penalized carcass-harvesting duration and durability loss when using household scissors.
         /// </summary>
-        public static (float PenalizedMinutes, float ConditionLossPercent) ComputeCarcassHarvestPenalty(float baseMinutes)
+        public static (float PenalizedMinutes, float ConditionLossPercent) ComputeCarcassHarvestPenalty(
+            float baseMinutes,
+            float wearPerHourPercent = CarcassHarvestWearPerHourPercent)
         {
             float mins = MathF.Max(1f, baseMinutes) * CarcassHarvestTimePenaltyMultiplier;
-            float wear = (mins / 60f) * CarcassHarvestWearPerHourPercent;
+            float wearRate = Math.Clamp(wearPerHourPercent, 1f, 150f);
+            float wear = (mins / 60f) * wearRate;
             return (MathF.Round(mins, 1), MathF.Round(wear, 2));
+        }
+
+        /// <summary>
+        /// Scales an Improvised Scissor Knife HP degradation step by the configured wear multiplier percentage.
+        /// </summary>
+        public static float ScaleScissorKnifeWear(float baseHpLoss, float wearMultiplierPercent)
+        {
+            if (baseHpLoss <= 0f)
+            {
+                return 0f;
+            }
+
+            float scale = Math.Clamp(wearMultiplierPercent, 5f, 500f) / 100f;
+            return baseHpLoss * scale;
         }
 
         /// <summary>

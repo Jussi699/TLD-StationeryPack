@@ -30,6 +30,49 @@ namespace StationeryPack.Core
     }
 
     /// <summary>
+    /// Configurable durability wear rates for writing instruments and erasers (populated from ModSettings or factory defaults).
+    /// </summary>
+    public readonly record struct WritingWearProfile(
+        float SinglePenWriteWearPercent,
+        float MultiPenWriteWearPercent,
+        float PencilWriteWearPercent,
+        float DualEraserPencilWearPercent,
+        float BuiltInEraserPencilWearPercent,
+        float SandEraserPencilWearPercent,
+        float SandEraserPenInkWearPercent)
+    {
+        /// <summary>Factory default writing and erasing durability costs (including 1% eraser wear per 6 pencil characters).</summary>
+        public static WritingWearProfile Default { get; } = new(
+            SinglePenWriteWearPercent: WritingToolResolver.SinglePenWriteWearPercent,
+            MultiPenWriteWearPercent: WritingToolResolver.MultiPenWriteWearPercent,
+            PencilWriteWearPercent: WritingToolResolver.PencilWriteWearPercent,
+            DualEraserPencilWearPercent: WritingToolResolver.DualEraserPencilWearPercent,
+            BuiltInEraserPencilWearPercent: WritingToolResolver.BuiltInPencilEraserWearPercent,
+            SandEraserPencilWearPercent: WritingToolResolver.SandEraserPencilWearPercent,
+            SandEraserPenInkWearPercent: WritingToolResolver.SandEraserPenInkWearPercent);
+
+        /// <summary>
+        /// Builds a clamped runtime wear profile from the active <see cref="Settings.Settings"/> instance.
+        /// </summary>
+        public static WritingWearProfile FromSettings(Settings.Settings? settings)
+        {
+            if (settings == null)
+            {
+                return Default;
+            }
+
+            return new WritingWearProfile(
+                SinglePenWriteWearPercent: Math.Clamp(settings.singlePenWriteWearPercent, 0.01f, 10f),
+                MultiPenWriteWearPercent: Math.Clamp(settings.multiPenWriteWearPercent, 0.01f, 10f),
+                PencilWriteWearPercent: Math.Clamp(settings.pencilWriteWearPercent, 0.01f, 10f),
+                DualEraserPencilWearPercent: WritingToolResolver.ComputeEraserWearPerCharacter(settings.dualEraserCharsPerPercent),
+                BuiltInEraserPencilWearPercent: WritingToolResolver.ComputeEraserWearPerCharacter(settings.builtInEraserCharsPerPercent),
+                SandEraserPencilWearPercent: WritingToolResolver.ComputeEraserWearPerCharacter(settings.sandEraserPencilCharsPerPercent),
+                SandEraserPenInkWearPercent: Math.Clamp(settings.sandEraserPenWearPercent, 0.1f, 50f));
+        }
+    }
+
+    /// <summary>
     /// Resolves available writing tools, active ink colors (including 4-in-1 multicolor switching),
     /// and Realistic vs Simplified erasing rules and durability wear costs.
     /// </summary>
@@ -39,14 +82,23 @@ namespace StationeryPack.Core
         public const float MultiPenWriteWearPercent = 0.30f;
         public const float PencilWriteWearPercent = 0.20f;
 
-        public const float DualEraserPencilWearPercent = 0.50f;
-        public const float SandEraserPencilWearPercent = 0.40f;
-        public const float BuiltInPencilEraserWearPercent = 0.50f;
+        /// <summary>Default number of erased pencil characters per 1% eraser condition loss.</summary>
+        public const float DefaultEraserCharsPerPercent = 6.0f;
+
+        public const float DualEraserPencilWearPercent = 1.0f / DefaultEraserCharsPerPercent;
+        public const float SandEraserPencilWearPercent = 1.0f / DefaultEraserCharsPerPercent;
+        public const float BuiltInPencilEraserWearPercent = 1.0f / DefaultEraserCharsPerPercent;
 
         /// <summary>
         /// High wear cost when abrasive grit eraser scrapes permanent ballpoint pen ink in Realistic mode.
         /// </summary>
         public const float SandEraserPenInkWearPercent = 4.50f;
+
+        /// <summary>
+        /// Converts a configured durability setting (characters erased per 1% condition loss) into per-character wear percentage.
+        /// </summary>
+        public static float ComputeEraserWearPerCharacter(float charsPerPercent) =>
+            1.0f / Math.Clamp(charsPerPercent, 1.0f, 100.0f);
 
         private static readonly InkColor[] MultiPenColors =
         {
@@ -91,34 +143,56 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
-        /// Computes durability wear for one writing/drawing commit with the selected tool.
+        /// Computes durability wear for one writing/drawing commit with the selected tool using factory defaults.
         /// </summary>
-        public static float GetWriteWearPercent(string? gearName)
+        public static float GetWriteWearPercent(string? gearName) =>
+            GetWriteWearPercent(gearName, WritingWearProfile.Default);
+
+        /// <summary>
+        /// Computes durability wear for one writing/drawing commit using the provided <see cref="WritingWearProfile"/>.
+        /// </summary>
+        public static float GetWriteWearPercent(string? gearName, in WritingWearProfile wearProfile)
         {
             if (GearNames.IsMulticolorPen(gearName))
             {
-                return MultiPenWriteWearPercent;
+                return wearProfile.MultiPenWriteWearPercent;
             }
             if (GearNames.IsPen(gearName))
             {
-                return SinglePenWriteWearPercent;
+                return wearProfile.SinglePenWriteWearPercent;
             }
             if (GearNames.IsPencil(gearName))
             {
-                return PencilWriteWearPercent;
+                return wearProfile.PencilWriteWearPercent;
             }
             return 0f;
         }
 
         /// <summary>
-        /// Determines whether the player can erase graphite pencil and/or ballpoint pen ink, which tool is consumed,
-        /// how much durability is spent, and whether paper scuffing occurs.
+        /// Determines erase permissions and default durability wear costs for the current mode and inventory.
         /// </summary>
         public static ErasePermission ResolveErasePermission(
             StationeryMode mode,
             bool allowErasingPenInSimplified,
             IEnumerable<InventoryToolItem> inventory,
-            int preferredEraserInstanceId = 0)
+            int preferredEraserInstanceId = 0) =>
+            ResolveErasePermission(
+                mode,
+                allowErasingPenInSimplified,
+                inventory,
+                preferredEraserInstanceId,
+                WritingWearProfile.Default);
+
+        /// <summary>
+        /// Determines whether the player can erase graphite pencil and/or ballpoint pen ink, which tool is consumed,
+        /// how much durability is spent (from <paramref name="wearProfile"/>), and whether paper scuffing occurs.
+        /// </summary>
+        public static ErasePermission ResolveErasePermission(
+            StationeryMode mode,
+            bool allowErasingPenInSimplified,
+            IEnumerable<InventoryToolItem> inventory,
+            int preferredEraserInstanceId,
+            in WritingWearProfile wearProfile)
         {
             if (mode == StationeryMode.Simplified)
             {
@@ -167,14 +241,14 @@ namespace StationeryPack.Core
                     RequiresInventoryItem: true,
                     UsedToolInstanceId: chosen.InstanceId,
                     UsedToolGearName: GearNames.Normalize(chosen.GearName),
-                    ConditionCostOnPencil: SandEraserPencilWearPercent,
-                    ConditionCostOnPen: SandEraserPenInkWearPercent,
+                    ConditionCostOnPencil: wearProfile.SandEraserPencilWearPercent,
+                    ConditionCostOnPen: wearProfile.SandEraserPenInkWearPercent,
                     LeavesPaperScuffOnPen: true);
             }
 
             float pencilWear = GearNames.HasBuiltInEraser(chosen.GearName)
-                ? BuiltInPencilEraserWearPercent
-                : DualEraserPencilWearPercent;
+                ? wearProfile.BuiltInEraserPencilWearPercent
+                : wearProfile.DualEraserPencilWearPercent;
 
             return new ErasePermission(
                 CanErasePencil: true,

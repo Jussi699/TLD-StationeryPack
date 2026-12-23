@@ -51,6 +51,18 @@ namespace StationeryPack.Settings
         internal const float DefaultScissorsSpeedBonusPercent = 40f;
         internal const KeyCode DefaultQuickOpenNotebookKey = KeyCode.N;
         internal const float DefaultNotebookFontSize = 18f;
+        internal const float DefaultDualEraserCharsPerPercent = 6f;
+        internal const float DefaultBuiltInEraserCharsPerPercent = 6f;
+        internal const float DefaultSandEraserPencilCharsPerPercent = 6f;
+        internal const float DefaultSandEraserPenWearPercent = 4.5f;
+        internal const float DefaultSinglePenWriteWearPercent = 0.20f;
+        internal const float DefaultMultiPenWriteWearPercent = 0.30f;
+        internal const float DefaultPencilWriteWearPercent = 0.20f;
+        internal const float DefaultScissorsClothWearPercent = 1.0f;
+        internal const float DefaultScissorsPaperWearPercent = 2.5f;
+        internal const float DefaultScissorsLeatherWearPercent = 4.0f;
+        internal const float DefaultScissorsCarcassWearPerHourPercent = 40f;
+        internal const float DefaultScissorKnifeWearMultiplierPercent = 100f;
         internal const float DefaultPilgrimSpawn = 85f;
         internal const float DefaultVoyagerSpawn = 70f;
         internal const float DefaultStalkerSpawn = 50f;
@@ -103,6 +115,70 @@ namespace StationeryPack.Settings
         [Slider(14f, 28f, 15)]
         public float notebookFontSize = DefaultNotebookFontSize;
 
+        [Section("Writing & Eraser Wear")]
+
+        [Name("Rubber Eraser Durability (Chars / 1%)")]
+        [Description("Pencil characters erased per 1% condition loss on the Dual Rubber Eraser (default 6 = 1% wear per 6 characters).")]
+        [Slider(1f, 20f, 20, NumberFormat = "{0:F0}")]
+        public float dualEraserCharsPerPercent = DefaultDualEraserCharsPerPercent;
+
+        [Name("Pencil Built-in Eraser (Chars / 1%)")]
+        [Description("Pencil characters erased per 1% condition loss when erasing with a Pencil with Eraser (default 6 = 1% wear per 6 characters).")]
+        [Slider(1f, 20f, 20, NumberFormat = "{0:F0}")]
+        public float builtInEraserCharsPerPercent = DefaultBuiltInEraserCharsPerPercent;
+
+        [Name("Sand Eraser on Pencil (Chars / 1%)")]
+        [Description("Pencil characters erased per 1% condition loss on the Abrasive Sand Eraser (default 6 = 1% wear per 6 characters).")]
+        [Slider(1f, 20f, 20, NumberFormat = "{0:F0}")]
+        public float sandEraserPencilCharsPerPercent = DefaultSandEraserPencilCharsPerPercent;
+
+        [Name("Sand Eraser on Pen Ink (% Wear)")]
+        [Description("Condition percentage lost per scrape when removing permanent pen ink with the Abrasive Sand Eraser in Realistic mode (default 4.5%).")]
+        [Slider(0.5f, 15.0f, 30, NumberFormat = "{0:F1}")]
+        public float sandEraserPenWearPercent = DefaultSandEraserPenWearPercent;
+
+        [Name("Ballpoint Pen Write Wear (%/40 Chars)")]
+        [Description("Condition percentage lost per 40 written characters or freehand stroke for Blue, Red, Black, and Green pens (default 0.20%).")]
+        [Slider(0.05f, 2.00f, 40, NumberFormat = "{0:F2}")]
+        public float singlePenWriteWearPercent = DefaultSinglePenWriteWearPercent;
+
+        [Name("4-Color Pen Write Wear (%/40 Chars)")]
+        [Description("Condition percentage lost per 40 written characters or freehand stroke for the 4-Color Ballpoint Pen (default 0.30%).")]
+        [Slider(0.05f, 2.00f, 40, NumberFormat = "{0:F2}")]
+        public float multiPenWriteWearPercent = DefaultMultiPenWriteWearPercent;
+
+        [Name("Pencil Write Wear (%/40 Chars)")]
+        [Description("Condition percentage lost per 40 written characters or freehand stroke when writing in the notebook with a Pencil (default 0.20%).")]
+        [Slider(0.05f, 2.00f, 40, NumberFormat = "{0:F2}")]
+        public float pencilWriteWearPercent = DefaultPencilWriteWearPercent;
+
+        [Section("Scissors & Knife Wear")]
+
+        [Name("Scissors Wear on Cloth (%)")]
+        [Description("Condition percentage lost per cloth/clothing harvest, breakdown, bandage cut, or cloth sewing repair (default 1.0%).")]
+        [Slider(0.2f, 5.0f, 25, NumberFormat = "{0:F1}")]
+        public float scissorsClothWearPercent = DefaultScissorsClothWearPercent;
+
+        [Name("Scissors Wear on Paper/Books (%)")]
+        [Description("Condition percentage lost per book harvest or notebook page sewing action with Scissors (default 2.5%).")]
+        [Slider(0.5f, 10.0f, 20, NumberFormat = "{0:F1}")]
+        public float scissorsPaperWearPercent = DefaultScissorsPaperWearPercent;
+
+        [Name("Scissors Wear on Leather (%)")]
+        [Description("Condition percentage lost per leather harvest, craft, or leather repair with Scissors (default 4.0%).")]
+        [Slider(0.5f, 15.0f, 30, NumberFormat = "{0:F1}")]
+        public float scissorsLeatherWearPercent = DefaultScissorsLeatherWearPercent;
+
+        [Name("Scissors Carcass Harvest Wear (%/hr)")]
+        [Description("Condition percentage lost per hour when attempting emergency carcass harvesting with Household Scissors (default 40%/hr).")]
+        [Slider(10f, 100f, 19, NumberFormat = "{0:F0}")]
+        public float scissorsCarcassWearPerHourPercent = DefaultScissorsCarcassWearPerHourPercent;
+
+        [Name("Scissor Knife Wear Rate (%)")]
+        [Description("Overall condition wear multiplier for the Improvised Scissor Knife across harvesting, crafting, breakdowns, ice fishing, and struggles (default 100%).")]
+        [Slider(25f, 200f, 36, NumberFormat = "{0:F0}")]
+        public float scissorKnifeWearMultiplierPercent = DefaultScissorKnifeWearMultiplierPercent;
+
         [Section("Spawn Rates")]
 
         [Name("Pilgrim Spawn Expectation (%)")]
@@ -152,6 +228,18 @@ namespace StationeryPack.Settings
             scissorsSpeedBonusPercent = DefaultScissorsSpeedBonusPercent;
             quickOpenNotebookKey = DefaultQuickOpenNotebookKey;
             notebookFontSize = DefaultNotebookFontSize;
+            dualEraserCharsPerPercent = DefaultDualEraserCharsPerPercent;
+            builtInEraserCharsPerPercent = DefaultBuiltInEraserCharsPerPercent;
+            sandEraserPencilCharsPerPercent = DefaultSandEraserPencilCharsPerPercent;
+            sandEraserPenWearPercent = DefaultSandEraserPenWearPercent;
+            singlePenWriteWearPercent = DefaultSinglePenWriteWearPercent;
+            multiPenWriteWearPercent = DefaultMultiPenWriteWearPercent;
+            pencilWriteWearPercent = DefaultPencilWriteWearPercent;
+            scissorsClothWearPercent = DefaultScissorsClothWearPercent;
+            scissorsPaperWearPercent = DefaultScissorsPaperWearPercent;
+            scissorsLeatherWearPercent = DefaultScissorsLeatherWearPercent;
+            scissorsCarcassWearPerHourPercent = DefaultScissorsCarcassWearPerHourPercent;
+            scissorKnifeWearMultiplierPercent = DefaultScissorKnifeWearMultiplierPercent;
             pilgrimSpawnExpectation = DefaultPilgrimSpawn;
             voyagerSpawnExpectation = DefaultVoyagerSpawn;
             stalkerSpawnExpectation = DefaultStalkerSpawn;

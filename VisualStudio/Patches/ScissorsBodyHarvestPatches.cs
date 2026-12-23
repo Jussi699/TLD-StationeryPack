@@ -67,7 +67,8 @@ namespace StationeryPack.Patches
                 bhi.m_HarvestFrozenMeatMinutesPerKG = MathF.Max(bhi.m_HarvestFrozenMeatMinutesPerKG, ScissorsFrozenMeatMinutesPerKg);
                 bhi.m_HarvestHideMinutesPerUnit = MathF.Max(bhi.m_HarvestHideMinutesPerUnit, ScissorsHideMinutesPerUnit);
                 bhi.m_HarvestGutMinutesPerUnit = MathF.Max(bhi.m_HarvestGutMinutesPerUnit, ScissorsGutMinutesPerUnit);
-                bhi.m_HPDecreasePerHourUse = ScissorsLogic.CarcassHarvestWearPerHourPercent;
+                ScissorsWearProfile wearProfile = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
+                bhi.m_HPDecreasePerHourUse = wearProfile.CarcassWearPerHourPercent;
             }
             catch (Exception ex)
             {
@@ -286,7 +287,8 @@ namespace StationeryPack.Patches
                     float minutes = __instance.m_MinutesSpentOnMostRecentHarvest > 0f
                         ? __instance.m_MinutesSpentOnMostRecentHarvest
                         : __instance.m_HarvestTimeMinutes;
-                    float wearPercent = (MathF.Max(1f, minutes) / 60f) * ScissorsLogic.CarcassHarvestWearPerHourPercent;
+                    ScissorsWearProfile wearProfile = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
+                    float wearPercent = (MathF.Max(1f, minutes) / 60f) * wearProfile.CarcassWearPerHourPercent;
 
                     ScissorsToolHelper.ApplyPercentWear(selected, wearPercent);
                     return false;
@@ -442,6 +444,22 @@ namespace StationeryPack.Patches
                 {
                     AppendScissorKnifeIfMissing(__result);
                 }
+            }
+        }
+
+        [HarmonyPatch(typeof(GearItem), nameof(GearItem.Degrade), new[] { typeof(float) })]
+        internal static class GearItem_Degrade_ScissorKnifeWear_Patch
+        {
+            public static void Prefix(GearItem __instance, ref float __0)
+            {
+                if (__instance == null || __0 <= 0f || !GearNames.IsScissorKnife(__instance.name))
+                {
+                    return;
+                }
+
+                __0 = ScissorsLogic.ScaleScissorKnifeWear(
+                    __0,
+                    Settings.Settings.Instance.scissorKnifeWearMultiplierPercent);
             }
         }
     }

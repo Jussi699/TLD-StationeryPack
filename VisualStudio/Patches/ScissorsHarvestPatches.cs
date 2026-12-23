@@ -475,9 +475,10 @@ namespace StationeryPack.Patches
 
                 try
                 {
+                    ScissorsWearProfile wearProfile = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
                     ScissorsToolHelper.ApplyPercentWear(
                         ScissorsToolHelper.FindInventoryItemByInstanceId(__state.ScissorsId),
-                        ScissorsLogic.GetWearForMaterial(__state.Material, units: 1));
+                        ScissorsLogic.GetWearForMaterial(__state.Material, units: 1, wearProfile));
 
                     if (__state.ExtraBandages > 0)
                     {
@@ -695,9 +696,10 @@ namespace StationeryPack.Patches
 
                 try
                 {
+                    ScissorsWearProfile wearProfile = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
                     ScissorsToolHelper.ApplyPercentWear(
                         ScissorsToolHelper.FindInventoryItemByInstanceId(__state.ScissorsId),
-                        ScissorsLogic.GetWearForMaterial(__state.Material, Math.Max(1, __state.Units)));
+                        ScissorsLogic.GetWearForMaterial(__state.Material, Math.Max(1, __state.Units), wearProfile));
 
                     if (__state.ExtraBandages > 0)
                     {

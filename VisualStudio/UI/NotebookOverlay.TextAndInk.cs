@@ -316,6 +316,7 @@ namespace StationeryPack.UI
 
                 ErasePermission perm = GetCurrentErasePermission();
                 string layoutBeforeDelete = page.GetLayoutText();
+                string plainBeforeDelete = page.GetPlainText();
                 int deleteTargetIdx = ev.keyCode == KeyCode.Backspace
                     ? _textCursor.CaretIndex - 1
                     : _textCursor.CaretIndex;
@@ -342,6 +343,10 @@ namespace StationeryPack.UI
                     return;
                 }
 
+                bool targetIsVisibleInkOrGraphite = deleteTargetIdx >= 0 &&
+                    deleteTargetIdx < plainBeforeDelete.Length &&
+                    !char.IsWhiteSpace(plainBeforeDelete[deleteTargetIdx]);
+
                 bool ok = ev.keyCode == KeyCode.Backspace
                     ? _textCursor.TryBackspace(
                         page, perm.CanErasePencil, perm.CanErasePen, perm.LeavesPaperScuffOnPen,
@@ -353,7 +358,7 @@ namespace StationeryPack.UI
                 if (ok)
                 {
                     _hasUncommittedClickPadding = false;
-                    if (perm.RequiresInventoryItem && perm.UsedToolInstanceId != 0)
+                    if (targetIsVisibleInkOrGraphite && perm.RequiresInventoryItem && perm.UsedToolInstanceId != 0)
                     {
                         float cost = erasedPen ? perm.ConditionCostOnPen : perm.ConditionCostOnPencil;
                         NotebookInventoryBridge.ApplyToolWear(perm.UsedToolInstanceId, cost);
@@ -746,7 +751,8 @@ namespace StationeryPack.UI
 
                 if (TryResolveActiveWriter(out InventoryToolItem writer, out _) && writer.InstanceId != 0)
                 {
-                    float wear = WritingToolResolver.GetWriteWearPercent(writer.GearName);
+                    WritingWearProfile wearProfile = GetCurrentWritingWearProfile();
+                    float wear = WritingToolResolver.GetWriteWearPercent(writer.GearName, wearProfile);
                     NotebookInventoryBridge.ApplyToolWear(writer.InstanceId, wear);
                 }
             }
@@ -797,7 +803,8 @@ namespace StationeryPack.UI
             {
                 int ticks = _typedCharsSinceWear / CharsPerWearTick;
                 _typedCharsSinceWear %= CharsPerWearTick;
-                float wear = WritingToolResolver.GetWriteWearPercent(writer.GearName) * ticks;
+                WritingWearProfile wearProfile = GetCurrentWritingWearProfile();
+                float wear = WritingToolResolver.GetWriteWearPercent(writer.GearName, wearProfile) * ticks;
                 NotebookInventoryBridge.ApplyToolWear(writer.InstanceId, wear);
             }
         }
@@ -813,7 +820,8 @@ namespace StationeryPack.UI
             if (writer.InstanceId != 0)
             {
                 float fraction = _typedCharsSinceWear / (float)CharsPerWearTick;
-                float wear = WritingToolResolver.GetWriteWearPercent(writer.GearName) * Mathf.Max(0.25f, fraction);
+                WritingWearProfile wearProfile = GetCurrentWritingWearProfile();
+                float wear = WritingToolResolver.GetWriteWearPercent(writer.GearName, wearProfile) * Mathf.Max(0.25f, fraction);
                 NotebookInventoryBridge.ApplyToolWear(writer.InstanceId, wear);
             }
             _typedCharsSinceWear = 0;

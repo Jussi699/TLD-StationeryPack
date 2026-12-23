@@ -319,7 +319,10 @@ namespace StationeryPack.Patches
                     }
 
                     // OnCraftingSuccess fires once per completed craft unit
-                    ScissorsToolHelper.ApplyPercentWear(scissors, ScissorsLogic.GetWearForMaterial(__state.Material, units: 1));
+                    ScissorsWearProfile wearProfile = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
+                    ScissorsToolHelper.ApplyPercentWear(
+                        scissors,
+                        ScissorsLogic.GetWearForMaterial(__state.Material, units: 1, wearProfile));
 
                     PlayerManager? pm = GameManager.GetPlayerManagerComponent();
                     if (__state.ExtraBandages > 0 && pm != null)
@@ -458,9 +461,10 @@ namespace StationeryPack.Patches
 
                 try
                 {
+                    ScissorsWearProfile wearProfile = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
                     ScissorsToolHelper.ApplyPercentWear(
                         ScissorsToolHelper.FindInventoryItemByInstanceId(__state.ScissorsId),
-                        ScissorsLogic.GetWearForMaterial(__state.Material));
+                        ScissorsLogic.GetWearForMaterial(__state.Material, units: 1, wearProfile));
                 }
                 catch (Exception ex)
                 {
@@ -541,9 +545,10 @@ namespace StationeryPack.Patches
 
                 try
                 {
+                    ScissorsWearProfile wearProfile = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
                     ScissorsToolHelper.ApplyPercentWear(
                         ScissorsToolHelper.FindInventoryItemByInstanceId(s_PendingRepairScissorsId),
-                        ScissorsLogic.GetWearForMaterial(s_PendingRepairMaterial));
+                        ScissorsLogic.GetWearForMaterial(s_PendingRepairMaterial, units: 1, wearProfile));
                 }
                 finally
                 {

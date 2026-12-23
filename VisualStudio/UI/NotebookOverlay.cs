@@ -260,13 +260,19 @@ namespace StationeryPack.UI
 
             if (!hasCurrentEraser)
             {
+                WritingWearProfile wearProfile = GetCurrentWritingWearProfile();
                 ErasePermission defErase = WritingToolResolver.ResolveErasePermission(
                     Settings.Settings.Instance.stationeryMode,
                     Settings.Settings.Instance.allowErasingPenInSimplified,
-                    _inventoryTools);
+                    _inventoryTools,
+                    preferredEraserInstanceId: 0,
+                    wearProfile);
                 _selectedEraserInstanceId = defErase.UsedToolInstanceId;
             }
         }
+
+        private static WritingWearProfile GetCurrentWritingWearProfile() =>
+            WritingWearProfile.FromSettings(Settings.Settings.Instance);
 
         private InventoryToolItem GetSelectedWritingTool() =>
             _inventoryTools.FirstOrDefault(t =>
@@ -274,12 +280,16 @@ namespace StationeryPack.UI
                 t.IsUsable &&
                 GearNames.IsWritingInstrument(t.GearName));
 
-        private ErasePermission GetCurrentErasePermission() =>
-            WritingToolResolver.ResolveErasePermission(
+        private ErasePermission GetCurrentErasePermission()
+        {
+            WritingWearProfile wearProfile = GetCurrentWritingWearProfile();
+            return WritingToolResolver.ResolveErasePermission(
                 Settings.Settings.Instance.stationeryMode,
                 Settings.Settings.Instance.allowErasingPenInSimplified,
                 _inventoryTools,
-                _selectedEraserInstanceId);
+                _selectedEraserInstanceId,
+                wearProfile);
+        }
 
         private bool TryResolveActiveWriter(out InventoryToolItem writer, out WritingInstrumentKind instrumentKind)
         {

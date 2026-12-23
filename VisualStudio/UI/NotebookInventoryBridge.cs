@@ -308,7 +308,9 @@ namespace StationeryPack.UI
                     float scMaxHp = scissors.GearItemData != null && scissors.GearItemData.m_MaxHP > 0f
                         ? scissors.GearItemData.m_MaxHP
                         : 100f;
-                    scissors.Degrade((ScissorsLogic.CardboardOrPaperWearPercent / 100f) * scMaxHp);
+                    ScissorsWearProfile scWear = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
+                    float paperWear = ScissorsLogic.GetWearForMaterial(ScissorsMaterialKind.PaperOrCardboard, units: 1, scWear);
+                    scissors.Degrade((paperWear / 100f) * scMaxHp);
                 }
 
                 PlayUiSound("Play_SndInvPaper");

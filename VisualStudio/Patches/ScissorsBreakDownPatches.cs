@@ -123,7 +123,10 @@ namespace StationeryPack.Patches
                         return true;
                     }
 
-                    ScissorsToolHelper.ApplyPercentWear(selected, ScissorsLogic.ClothWearPercent);
+                    ScissorsWearProfile wearProfile = ScissorsWearProfile.FromSettings(Settings.Settings.Instance);
+                    ScissorsToolHelper.ApplyPercentWear(
+                        selected,
+                        ScissorsLogic.GetWearForMaterial(ScissorsMaterialKind.SoftCloth, units: 1, wearProfile));
                     return false;
                 }
                 catch (Exception ex)
