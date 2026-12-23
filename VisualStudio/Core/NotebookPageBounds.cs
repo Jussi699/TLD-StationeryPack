@@ -369,6 +369,35 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
+        /// Resolves the local pixel coordinates <c>(LocalX, LocalY)</c> inside the page text area for
+        /// drawing a zero-shift overlay caret at <paramref name="caretIndex"/> without injecting characters
+        /// into the rendered text string.
+        /// </summary>
+        public static (float LocalX, float LocalY) ResolveCaretLocalPosition(
+            string? layoutText,
+            int caretIndex,
+            in RuledPaperLayout layout,
+            Func<string, float> measureLineWidth)
+        {
+            float linePitch = MathF.Max(1f, layout.LinePitch);
+            if (string.IsNullOrEmpty(layoutText) || caretIndex <= 0)
+            {
+                return (0f, 0f);
+            }
+
+            int clamped = Math.Clamp(caretIndex, 0, layoutText.Length);
+            int lineIdx = GetLineIndexAt(layoutText, clamped);
+            GetLineBoundsAt(layoutText, clamped, out int lineStart, out _);
+
+            int prefixLen = Math.Max(0, clamped - lineStart);
+            float x = prefixLen > 0
+                ? MeasurePrefixWidth(layoutText.Substring(lineStart, prefixLen), measureLineWidth)
+                : 0f;
+
+            return (x, lineIdx * linePitch);
+        }
+
+        /// <summary>
         /// Finds all visible non-whitespace character indices whose glyph centers fall strictly inside the
         /// eraser ellipse centered at <c>(localCenterX, localCenterY)</c> with radii <c>(radiusX, radiusY)</c>.
         /// Uses <paramref name="layoutText"/> for exact rendered X coordinates and <paramref name="visiblePlainText"/>

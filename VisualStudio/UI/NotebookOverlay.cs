@@ -27,6 +27,8 @@ namespace StationeryPack.UI
 
         private bool _isOpen;
         private bool _isTornPageMode;
+        private bool _isTwoPageSpread;
+        private const string TwoPageSpreadPrefKey = "StationeryPack_TwoPageSpread";
         private string _activeItemGuid = string.Empty;
         private int _activeGearInstanceId;
         private NotebookDocument? _activeNotebook;
@@ -61,14 +63,42 @@ namespace StationeryPack.UI
         public NotebookOverlay(StationerySaveManager saveManager)
         {
             _saveManager = saveManager;
+            _isTwoPageSpread = LoadSpreadPreference();
         }
 
         public bool IsOpen => _isOpen;
 
         public bool IsTornPageMode => _isTornPageMode;
 
+        private bool IsTwoPageSpreadActive => _isTwoPageSpread && !_isTornPageMode;
+
         public NotebookPageContent? ActivePage =>
             _isTornPageMode ? _activeTornPage : _activeNotebook?.CurrentPage;
+
+        private static bool LoadSpreadPreference()
+        {
+            try
+            {
+                return PlayerPrefs.GetInt(TwoPageSpreadPrefKey, 0) == 1;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void SaveSpreadPreference(bool enabled)
+        {
+            try
+            {
+                PlayerPrefs.SetInt(TwoPageSpreadPrefKey, enabled ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+            catch
+            {
+                // Ignore PlayerPrefs write errors outside active player context
+            }
+        }
 
         public void OpenNotebook(int gearInstanceId, string? itemGuid = null)
         {
@@ -326,6 +356,48 @@ namespace StationeryPack.UI
             }
         }
 
+        private void ToggleTwoPageSpread()
+        {
+            if (_isTornPageMode || IsActionInProgress)
+            {
+                return;
+            }
+
+            CloseActiveDropdown();
+            TrimUncommittedClickPaddingPartial();
+            ResetCanvasDragPartial();
+            _tearConfirmDeadline = 0f;
+
+            _isTwoPageSpread = !_isTwoPageSpread;
+            SaveSpreadPreference(_isTwoPageSpread);
+            OnPageChangedPartial();
+            NotebookInventoryBridge.PlayPaperTurnSound();
+            ShowStatus(_isTwoPageSpread ? "Режим: 2 страницы (разворот)" : "Режим: 1 страница", 2.0f);
+        }
+
+        private bool FocusVisibleSpreadPage(int targetPageIndex)
+        {
+            if (_isTornPageMode ||
+                _activeNotebook == null ||
+                targetPageIndex < 0 ||
+                targetPageIndex >= _activeNotebook.PageCount ||
+                _activeNotebook.CurrentPageIndex == targetPageIndex)
+            {
+                return false;
+            }
+
+            TrimUncommittedClickPaddingPartial();
+            _tearConfirmDeadline = 0f;
+            if (_activeNotebook.GoToPage(targetPageIndex))
+            {
+                MarkActiveContentDirty();
+                OnSpreadFocusChangedPartial();
+                return true;
+            }
+
+            return false;
+        }
+
         private void TurnPage(int delta)
         {
             if (_isTornPageMode || _activeNotebook == null || IsActionInProgress)
@@ -336,7 +408,14 @@ namespace StationeryPack.UI
             CloseActiveDropdown();
             TrimUncommittedClickPaddingPartial();
             ResetCanvasDragPartial();
-            if (_activeNotebook.GoToPage(_activeNotebook.CurrentPageIndex + delta))
+
+            int targetPage = NotebookSpreadLayout.ResolveTurnTargetPage(
+                _activeNotebook.PageCount,
+                _activeNotebook.CurrentPageIndex,
+                delta,
+                IsTwoPageSpreadActive);
+
+            if (targetPage >= 0 && _activeNotebook.GoToPage(targetPage))
             {
                 _tearConfirmDeadline = 0f;
                 MarkActiveContentDirty();
@@ -533,7 +612,10 @@ namespace StationeryPack.UI
             {
                 _tearConfirmDeadline = Time.realtimeSinceStartup + 3.5f;
                 NotebookInventoryBridge.PlayGuiClick();
-                ShowStatus("Нажми «Точно вырвать?» ещё раз для подтверждения.");
+                ShowStatus(
+                    IsTwoPageSpreadActive
+                        ? $"Нажми «Точно вырвать?» ещё раз, чтобы вырвать стр. {_activeNotebook.CurrentPageIndex + 1}."
+                        : "Нажми «Точно вырвать?» ещё раз для подтверждения.");
                 return;
             }
 
@@ -602,11 +684,20 @@ namespace StationeryPack.UI
         }
 
         partial void OnPageChangedPartial();
+        partial void OnSpreadFocusChangedPartial();
         partial void OnOverlayClosedPartial();
         partial void TrimUncommittedClickPaddingPartial();
         partial void ResetCanvasDragPartial();
         partial void UpdateTextAndInkInputPartial();
         partial void RenderPageCanvasAndTextPartial(Rect pageRect);
+        partial void RenderSpreadPagesPartial(
+            Rect leftPageRect,
+            NotebookPageContent leftPage,
+            int leftPageIndex,
+            Rect rightPageRect,
+            NotebookPageContent? rightPage,
+            int rightPageIndex,
+            int activePageIndex);
         partial void DisposeCanvasPartial();
     }
 }

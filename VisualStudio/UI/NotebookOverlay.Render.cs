@@ -9,9 +9,15 @@ namespace StationeryPack.UI
         private Texture2D? _backdropTex;
         private Texture2D? _leatherTex;
         private Texture2D? _spineTex;
+        private Texture2D? _centerSeamTex;
+        private Texture2D? _creaseShadowLeftTex;
+        private Texture2D? _creaseShadowRightTex;
+        private Texture2D? _activePageAccentTex;
+        private Texture2D? _emptyCoverInsetTex;
         private Texture2D? _paperTex;
         private Texture2D? _paperRuleTex;
         private Texture2D? _paperMarginTex;
+        private Texture2D? _caretTex;
         private Texture2D? _eraserRingTex;
         private Texture2D? _toolbarBgTex;
         private Texture2D? _progressTrackTex;
@@ -41,6 +47,8 @@ namespace StationeryPack.UI
         private GUIStyle? _btnInkRedStyle;
         private GUIStyle? _btnInkGreenStyle;
         private GUIStyle? _pageInfoStyle;
+        private GUIStyle? _pageNumberStyle;
+        private GUIStyle? _pageNumberActiveStyle;
         private GUIStyle? _progressLabelStyle;
         private bool _stylesValid;
 
@@ -90,8 +98,13 @@ namespace StationeryPack.UI
             float sh = Screen.height;
             GUI.DrawTexture(new Rect(0f, 0f, sw, sh), _backdropTex);
 
-            float outerW = Mathf.Clamp(sw * 0.58f, 740f, 980f);
-            float outerH = Mathf.Clamp(sh * 0.86f, 590f, 900f);
+            NotebookWindowMetrics metrics = NotebookSpreadLayout.ComputeWindowMetrics(
+                sw,
+                sh,
+                _isTwoPageSpread,
+                _isTornPageMode);
+            float outerW = metrics.OuterWidth;
+            float outerH = metrics.OuterHeight;
             Rect outerRect = new((sw - outerW) * 0.5f, (sh - outerH) * 0.5f, outerW, outerH);
 
             // Fixed single-row top bar height so the paper sheet never shrinks when many tools are carried
@@ -147,41 +160,132 @@ namespace StationeryPack.UI
 
         private void RenderPaperBody(Rect bodyRect)
         {
-            Rect pageRect;
-
             if (_isTornPageMode)
             {
-                pageRect = new Rect(bodyRect.x + 24f, bodyRect.y + 8f, bodyRect.width - 48f, bodyRect.height - 16f);
-                GUI.DrawTexture(pageRect, _paperTex);
+                Rect tornRect = new(bodyRect.x + 24f, bodyRect.y + 8f, bodyRect.width - 48f, bodyRect.height - 16f);
+                GUI.DrawTexture(tornRect, _paperTex);
+                RenderPageCanvasAndTextPartial(tornRect);
+                return;
             }
-            else
+
+            // Leather cover base
+            GUI.DrawTexture(bodyRect, _leatherTex);
+
+            if (_activeNotebook is not { HasPages: true })
             {
-                // Stitched cured-leather cover + dark binding spine + crisp ruled page
-                GUI.DrawTexture(bodyRect, _leatherTex);
-                Rect spineRect = new(bodyRect.x + 14f, bodyRect.y + 10f, 22f, bodyRect.height - 20f);
+                Rect emptySpine = new(bodyRect.x + 14f, bodyRect.y + 10f, NotebookSpreadLayout.SingleSpineWidth, bodyRect.height - 20f);
+                GUI.DrawTexture(emptySpine, _spineTex);
+                Rect emptyRect = new(emptySpine.xMax + 4f, bodyRect.y + 14f, bodyRect.width - 56f, bodyRect.height - 28f);
+                GUI.Label(
+                    emptyRect,
+                    "Все листы вырваны — осталась кожаная обложка.\nПодшей новую стопку бумаги кнопкой снизу!",
+                    _titleStyle);
+                return;
+            }
+
+            if (!IsTwoPageSpreadActive)
+            {
+                Rect spineRect = new(bodyRect.x + 14f, bodyRect.y + 10f, NotebookSpreadLayout.SingleSpineWidth, bodyRect.height - 20f);
                 GUI.DrawTexture(spineRect, _spineTex);
 
-                pageRect = new Rect(spineRect.xMax + 4f, bodyRect.y + 14f, bodyRect.width - 56f, bodyRect.height - 28f);
-                if (_activeNotebook is { HasPages: true })
-                {
-                    GUI.DrawTexture(pageRect, _paperTex);
-                }
-                else
-                {
-                    GUI.Label(
-                        pageRect,
-                        "Все листы вырваны — осталась кожаная обложка.\nПодшей новую стопку бумаги кнопкой снизу!",
-                        _titleStyle);
-                    return;
-                }
+                Rect pageRect = new(spineRect.xMax + 4f, bodyRect.y + 14f, bodyRect.width - 56f, bodyRect.height - 28f);
+                GUI.DrawTexture(pageRect, _paperTex);
+                RenderPageCanvasAndTextPartial(pageRect);
+                return;
             }
 
-            RenderPageCanvasAndTextPartial(pageRect);
+            // Two-Page Spread: left sheet + central notebook binding seam + right sheet (or inside back cover)
+            const float edgePadX = 16f;
+            const float edgePadY = 14f;
+            float seamW = NotebookSpreadLayout.SpreadCenterSeamWidth;
+            float seamX = Mathf.Round(bodyRect.x + (bodyRect.width - seamW) * 0.5f);
+
+            Rect leftPageRect = new(
+                bodyRect.x + edgePadX,
+                bodyRect.y + edgePadY,
+                Mathf.Max(120f, seamX - (bodyRect.x + edgePadX)),
+                bodyRect.height - edgePadY * 2f);
+
+            Rect rightPageRect = new(
+                seamX + seamW,
+                bodyRect.y + edgePadY,
+                Mathf.Max(120f, (bodyRect.xMax - edgePadX) - (seamX + seamW)),
+                bodyRect.height - edgePadY * 2f);
+
+            SpreadVisiblePages vis = NotebookSpreadLayout.ResolveVisiblePages(
+                _activeNotebook.PageCount,
+                _activeNotebook.CurrentPageIndex,
+                isTwoPageSpread: true);
+
+            NotebookPageContent leftPage = _activeNotebook.Pages[vis.LeftPageIndex];
+            NotebookPageContent? rightPage = vis.HasRightPage ? _activeNotebook.Pages[vis.RightPageIndex] : null;
+
+            GUI.DrawTexture(leftPageRect, _paperTex);
+            if (rightPage != null)
+            {
+                GUI.DrawTexture(rightPageRect, _paperTex);
+            }
+            else if (_emptyCoverInsetTex != null)
+            {
+                GUI.DrawTexture(rightPageRect, _emptyCoverInsetTex);
+            }
+
+            RenderSpreadPagesPartial(
+                leftPageRect,
+                leftPage,
+                vis.LeftPageIndex,
+                rightPageRect,
+                rightPage,
+                vis.RightPageIndex,
+                vis.ActivePageIndex);
+
+            // Soft inner-page gutter shadows curving into the central binding fold
+            const float gutterShadowW = 24f;
+            if (_creaseShadowLeftTex != null)
+            {
+                GUI.DrawTexture(new Rect(leftPageRect.xMax - gutterShadowW, leftPageRect.y, gutterShadowW, leftPageRect.height), _creaseShadowLeftTex);
+            }
+            if (rightPage != null && _creaseShadowRightTex != null)
+            {
+                GUI.DrawTexture(new Rect(rightPageRect.x, rightPageRect.y, gutterShadowW, rightPageRect.height), _creaseShadowRightTex);
+            }
+
+            // Central stitched notebook seam
+            Rect centerSeamRect = new(seamX, bodyRect.y + 8f, seamW, bodyRect.height - 16f);
+            GUI.DrawTexture(centerSeamRect, _centerSeamTex ?? _spineTex);
+
+            // Subtle active-sheet highlight + corner page numbers using live post-click CurrentPageIndex
+            int liveActiveIndex = _activeNotebook.CurrentPageIndex;
+            DrawSpreadPageFooter(leftPageRect, vis.LeftPageIndex + 1, isLeft: true, isActive: liveActiveIndex == vis.LeftPageIndex);
+            if (rightPage != null)
+            {
+                DrawSpreadPageFooter(rightPageRect, vis.RightPageIndex + 1, isLeft: false, isActive: liveActiveIndex == vis.RightPageIndex);
+            }
+        }
+
+        private void DrawSpreadPageFooter(Rect sheetRect, int oneBasedPageNumber, bool isLeft, bool isActive)
+        {
+            if (isActive && _activePageAccentTex != null)
+            {
+                GUI.DrawTexture(new Rect(sheetRect.x, sheetRect.yMax - 3f, sheetRect.width, 3f), _activePageAccentTex);
+            }
+
+            GUIStyle? style = isActive ? _pageNumberActiveStyle : _pageNumberStyle;
+            if (style != null)
+            {
+                string numText = isActive ? $"— {oneBasedPageNumber} —" : oneBasedPageNumber.ToString();
+                float labelW = 64f;
+                float labelX = isLeft ? sheetRect.x + 12f : sheetRect.xMax - labelW - 12f;
+                style.alignment = isLeft ? TextAnchor.LowerLeft : TextAnchor.LowerRight;
+                GUI.Label(new Rect(labelX, sheetRect.yMax - 22f, labelW, 18f), numText, style);
+            }
         }
 
         private void RenderBottomBar(Rect rect)
         {
             GUI.DrawTexture(rect, _toolbarBgTex);
+
+            bool compactBar = rect.width < 790f;
 
             float closeW = MeasureButtonWidth("Закрыть [Esc]", 104f);
             float rightX = rect.xMax - 12f - closeW;
@@ -193,28 +297,49 @@ namespace StationeryPack.UI
             if (!_isTornPageMode && _activeNotebook != null)
             {
                 bool prevEnabled = GUI.enabled;
-                bool canPrev = _activeNotebook.CurrentPageIndex > 0;
-                bool canNext = _activeNotebook.CurrentPageIndex + 1 < _activeNotebook.PageCount;
+                bool spread = IsTwoPageSpreadActive;
+                SpreadVisiblePages vis = NotebookSpreadLayout.ResolveVisiblePages(
+                    _activeNotebook.PageCount,
+                    _activeNotebook.CurrentPageIndex,
+                    spread);
 
-                float prevW = MeasureButtonWidth("◀ Пред.", 80f);
-                float nextW = MeasureButtonWidth("След. ▶", 80f);
+                bool canPrev = vis.CanTurnPrevious;
+                bool canNext = vis.CanTurnNext(_activeNotebook.PageCount);
 
+                float prevW = MeasureButtonWidth("◀ Пред.", 72f);
+                float nextW = MeasureButtonWidth("След. ▶", 72f);
+
+                float leftX = rect.x + 12f;
                 GUI.enabled = prevEnabled && canPrev;
-                if (DrawNotebookButton(new Rect(rect.x + 12f, rect.y + 9f, prevW, 30f), "◀ Пред.", _btnStyle))
+                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, prevW, 30f), "◀ Пред.", _btnStyle))
                 {
                     TurnPage(-1);
                 }
+                leftX += prevW + 5f;
 
                 GUI.enabled = prevEnabled && canNext;
-                if (DrawNotebookButton(new Rect(rect.x + 18f + prevW, rect.y + 9f, nextW, 30f), "След. ▶", _btnStyle))
+                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, nextW, 30f), "След. ▶", _btnStyle))
                 {
                     TurnPage(1);
                 }
+                leftX += nextW + 6f;
+
+                // Single-page / Two-page spread view toggle directly under the notebook
+                GUI.enabled = prevEnabled;
+                string viewLabel = compactBar
+                    ? (spread ? "2 стр." : "1 стр.")
+                    : (spread ? "Вид: 2 стр." : "Вид: 1 стр.");
+                float viewW = MeasureButtonWidth(viewLabel, compactBar ? 58f : 86f);
+                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, viewW, 30f), viewLabel, spread ? _btnActiveStyle : _btnStyle))
+                {
+                    ToggleTwoPageSpread();
+                }
+                leftX += viewW + 10f;
 
                 bool confirmingTear = Time.realtimeSinceStartup <= _tearConfirmDeadline;
                 string tearLabel = confirmingTear ? "Точно вырвать?" : "Вырвать лист";
-                float tearW = MeasureButtonWidth(tearLabel, 118f);
-                rightX -= tearW + 8f;
+                float tearW = MeasureButtonWidth(tearLabel, 108f);
+                rightX -= tearW + 6f;
 
                 GUI.enabled = prevEnabled && _activeNotebook.HasPages;
                 if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, tearW, 30f), tearLabel, confirmingTear ? _btnDangerConfirmStyle : _btnDangerStyle))
@@ -225,9 +350,9 @@ namespace StationeryPack.UI
                 bool canSew = _activeNotebook.CanAddPaperStack(out int toAdd) && _hasPaperStackInInv && _hasSewingKitInInv;
                 string sewLabel = _activeNotebook.PageCount >= NotebookDocument.MaxPageCount
                     ? "Макс. 60 стр."
-                    : $"+{Math.Max(1, toAdd)} стр. (Шитьё)";
-                float sewW = MeasureButtonWidth(sewLabel, 124f);
-                rightX -= sewW + 8f;
+                    : (compactBar ? $"+{Math.Max(1, toAdd)} стр." : $"+{Math.Max(1, toAdd)} стр. (Шитьё)");
+                float sewW = MeasureButtonWidth(sewLabel, compactBar ? 74f : 120f);
+                rightX -= sewW + 6f;
 
                 GUI.enabled = prevEnabled && _activeNotebook.PageCount < NotebookDocument.MaxPageCount;
                 if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, sewW, 30f), sewLabel, canSew ? _btnActiveStyle : _btnStyle))
@@ -237,12 +362,13 @@ namespace StationeryPack.UI
 
                 GUI.enabled = prevEnabled;
 
-                float infoX = rect.x + 26f + prevW + nextW;
-                float infoW = Mathf.Max(80f, rightX - infoX - 8f);
-                string pageText = _activeNotebook.HasPages
-                    ? $"Стр. {_activeNotebook.CurrentPageIndex + 1} / {_activeNotebook.PageCount}  ({_activeNotebook.CalculateWeightKg():0.00} кг)"
-                    : $"0 / {NotebookDocument.MaxPageCount} стр.  ({_activeNotebook.CalculateWeightKg():0.00} кг)";
-                GUI.Label(new Rect(infoX, rect.y + 12f, infoW, 24f), pageText, _pageInfoStyle);
+                float infoW = Mathf.Max(60f, rightX - leftX - 8f);
+                string pageText = NotebookSpreadLayout.FormatPageCounterText(
+                    _activeNotebook.PageCount,
+                    _activeNotebook.CurrentPageIndex,
+                    spread,
+                    _activeNotebook.CalculateWeightKg());
+                GUI.Label(new Rect(leftX, rect.y + 12f, infoW, 24f), pageText, _pageInfoStyle);
             }
             else
             {
@@ -339,6 +465,11 @@ namespace StationeryPack.UI
             _backdropTex ??= MakeSolidTex(new Color(0.05f, 0.05f, 0.06f, 0.72f));
             _leatherTex ??= MakeSolidTex(new Color(0.27f, 0.15f, 0.08f, 1f));
             _spineTex ??= MakeSolidTex(new Color(0.16f, 0.09f, 0.05f, 1f));
+            _centerSeamTex ??= MakeCenterSeamTexture(48, 128);
+            _creaseShadowLeftTex ??= MakeHorizontalFadeTexture(32, fadeToRight: true, maxAlpha: 0.25f);
+            _creaseShadowRightTex ??= MakeHorizontalFadeTexture(32, fadeToRight: false, maxAlpha: 0.25f);
+            _activePageAccentTex ??= MakeSolidTex(new Color(0.62f, 0.39f, 0.18f, 0.65f));
+            _emptyCoverInsetTex ??= MakeSolidTex(new Color(0.21f, 0.12f, 0.06f, 0.92f));
             _toolbarBgTex ??= MakeSolidTex(new Color(0.13f, 0.13f, 0.15f, 0.96f));
             _progressTrackTex ??= MakeSolidTex(new Color(0.07f, 0.07f, 0.09f, 1f));
             _progressFillTex ??= MakeSolidTex(new Color(0.84f, 0.74f, 0.46f, 1f));
@@ -355,6 +486,7 @@ namespace StationeryPack.UI
             _paperTex ??= MakePaperBaseTexture(128, 128);
             _paperRuleTex ??= MakeSolidTex(new Color(0.72f, 0.77f, 0.81f, 0.92f));
             _paperMarginTex ??= MakeSolidTex(new Color(0.82f, 0.55f, 0.53f, 0.94f));
+            _caretTex ??= MakeSolidTex(new Color(0.54f, 0.29f, 0.09f, 0.96f));
             _eraserRingTex ??= MakeEraserRingTexture(128);
             _handCursorTex ??= MakeHandCursorTexture();
 
@@ -377,6 +509,22 @@ namespace StationeryPack.UI
                 alignment = TextAnchor.MiddleLeft
             };
             _pageInfoStyle.normal.textColor = new Color(0.84f, 0.84f, 0.86f);
+
+            _pageNumberStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.LowerLeft
+            };
+            _pageNumberStyle.normal.textColor = new Color(0.42f, 0.39f, 0.34f, 0.72f);
+
+            _pageNumberActiveStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.LowerLeft
+            };
+            _pageNumberActiveStyle.normal.textColor = new Color(0.45f, 0.27f, 0.12f, 0.95f);
 
             _statusStyle = new GUIStyle(GUI.skin.label)
             {
@@ -422,6 +570,89 @@ namespace StationeryPack.UI
             st.hover.textColor = Color.white;
             st.active.textColor = Color.white;
             return st;
+        }
+
+        private static Texture2D MakeCenterSeamTexture(int w, int h)
+        {
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color[w * h];
+            float halfW = (w - 1) * 0.5f;
+
+            for (int y = 0; y < h; y++)
+            {
+                // Subtle stitched-thread notches repeated down the center fold
+                bool stitchMark = (y % 16) >= 5 && (y % 16) <= 10;
+                for (int x = 0; x < w; x++)
+                {
+                    float nx = MathF.Abs((x - halfW) / MathF.Max(1f, halfW)); // 0 at center, 1 at paper edges
+
+                    // Concave leather trough: deepest shadow at center, gentle leather shoulder toward page edges
+                    float depth = 0.42f + 0.58f * Mathf.Pow(nx, 0.85f);
+                    float r = 0.20f * depth;
+                    float g = 0.115f * depth;
+                    float b = 0.065f * depth;
+
+                    // Crisp dark spine groove along exact center
+                    if (nx < 0.09f)
+                    {
+                        float groove = 0.48f + (nx / 0.09f) * 0.35f;
+                        r *= groove;
+                        g *= groove;
+                        b *= groove;
+                        if (stitchMark && nx < 0.045f)
+                        {
+                            r = 0.46f;
+                            g = 0.36f;
+                            b = 0.24f;
+                        }
+                    }
+                    else if (nx > 0.88f)
+                    {
+                        // Paper-edge tuck shadow where pages enter the binding
+                        float edgeDarken = 1f - ((nx - 0.88f) / 0.12f) * 0.35f;
+                        r *= edgeDarken;
+                        g *= edgeDarken;
+                        b *= edgeDarken;
+                    }
+
+                    pixels[y * w + x] = new Color(Mathf.Clamp01(r), Mathf.Clamp01(g), Mathf.Clamp01(b), 1f);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            return tex;
+        }
+
+        private static Texture2D MakeHorizontalFadeTexture(int w, bool fadeToRight, float maxAlpha)
+        {
+            var tex = new Texture2D(w, 2, TextureFormat.RGBA32, mipChain: false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color[w * 2];
+            for (int x = 0; x < w; x++)
+            {
+                float t = x / (float)(w - 1);
+                float strength = fadeToRight ? t : (1f - t);
+                float alpha = Mathf.Pow(strength, 2.2f) * maxAlpha;
+                Color c = new(0.14f, 0.09f, 0.05f, alpha);
+                pixels[x] = c;
+                pixels[w + x] = c;
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            return tex;
         }
 
         private static Texture2D MakeSolidTex(Color c)
@@ -608,9 +839,15 @@ namespace StationeryPack.UI
             DestroyTex(ref _backdropTex);
             DestroyTex(ref _leatherTex);
             DestroyTex(ref _spineTex);
+            DestroyTex(ref _centerSeamTex);
+            DestroyTex(ref _creaseShadowLeftTex);
+            DestroyTex(ref _creaseShadowRightTex);
+            DestroyTex(ref _activePageAccentTex);
+            DestroyTex(ref _emptyCoverInsetTex);
             DestroyTex(ref _paperTex);
             DestroyTex(ref _paperRuleTex);
             DestroyTex(ref _paperMarginTex);
+            DestroyTex(ref _caretTex);
             DestroyTex(ref _eraserRingTex);
             DestroyTex(ref _toolbarBgTex);
             DestroyTex(ref _progressTrackTex);

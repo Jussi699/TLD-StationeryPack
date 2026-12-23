@@ -12,17 +12,22 @@ namespace StationeryPack.UI
 
         private readonly NotebookTextCursor _textCursor = new();
         private readonly NotebookCanvasBuffer _canvasBuffer = new();
+        private readonly NotebookCanvasBuffer _rightCanvasBuffer = new();
+        private string _leftBufferPageId = string.Empty;
+        private string _rightBufferPageId = string.Empty;
 
         private GUIStyle? _richPageTextStyle;
         private GUIStyle? _measureLineStyle;
         private int _cachedFontSize;
         private float _cachedSingleLineHeight;
         private float _cachedLinePitch;
-        private float _cachedCaretReserveWidth = 8f;
-        private float _cachedCaretGlyphWidth = 4f;
+        private float _cachedCaretReserveWidth = 4f;
         private bool _lineMetricsMeasured;
         private string _cachedRichMarkup = string.Empty;
+        private string _cachedInactiveMarkup = string.Empty;
+        private string _inactiveMarkupPageId = string.Empty;
         private bool _markupDirty = true;
+        private bool _inactiveMarkupDirty = true;
         private bool _lastCaretBlinkState;
         private float _caretBlinkPhaseOrigin;
         private bool _hasUncommittedClickPadding;
@@ -30,6 +35,9 @@ namespace StationeryPack.UI
         private InkStroke? _activeStroke;
         private PagePoint _strikeStartPoint;
         private bool _isDraggingCanvas;
+        private NotebookPageContent? _dragTargetPage;
+        private NotebookCanvasBuffer? _dragTargetCanvas;
+        private Rect _dragTargetPageRect;
         private int _typedCharsSinceWear;
         private bool _erasedDuringCurrentDrag;
         private bool _erasedPenDuringCurrentDrag;
@@ -42,8 +50,62 @@ namespace StationeryPack.UI
             _hasUncommittedClickPadding = false;
             NotebookPageContent? page = ActivePage;
             _textCursor.ResetToEnd(page);
-            _canvasBuffer.RebuildFromPage(page);
+            _leftBufferPageId = string.Empty;
+            _rightBufferPageId = string.Empty;
+            _inactiveMarkupPageId = string.Empty;
             _markupDirty = true;
+            _inactiveMarkupDirty = true;
+
+            if (!IsTwoPageSpreadActive)
+            {
+                EnsureBufferSynced(_canvasBuffer, ref _leftBufferPageId, page);
+            }
+            else if (_activeNotebook is { HasPages: true })
+            {
+                SpreadVisiblePages vis = NotebookSpreadLayout.ResolveVisiblePages(
+                    _activeNotebook.PageCount,
+                    _activeNotebook.CurrentPageIndex,
+                    isTwoPageSpread: true);
+                EnsureBufferSynced(_canvasBuffer, ref _leftBufferPageId, _activeNotebook.Pages[vis.LeftPageIndex]);
+                NotebookPageContent? rightPage = vis.HasRightPage ? _activeNotebook.Pages[vis.RightPageIndex] : null;
+                EnsureBufferSynced(_rightCanvasBuffer, ref _rightBufferPageId, rightPage);
+            }
+        }
+
+        partial void OnSpreadFocusChangedPartial()
+        {
+            _hasUncommittedClickPadding = false;
+            _textCursor.ResetToEnd(ActivePage);
+            _markupDirty = true;
+            _inactiveMarkupDirty = true;
+            _inactiveMarkupPageId = string.Empty;
+        }
+
+        private static void EnsureBufferSynced(
+            NotebookCanvasBuffer buffer,
+            ref string cachedPageId,
+            NotebookPageContent? page)
+        {
+            string targetId = page?.PageId ?? string.Empty;
+            if (cachedPageId == targetId)
+            {
+                return;
+            }
+
+            buffer.RebuildFromPage(page);
+            cachedPageId = targetId;
+        }
+
+        private NotebookCanvasBuffer GetCanvasBufferForPage(NotebookPageContent page)
+        {
+            if (IsTwoPageSpreadActive &&
+                !string.IsNullOrEmpty(_rightBufferPageId) &&
+                page.PageId == _rightBufferPageId)
+            {
+                return _rightCanvasBuffer;
+            }
+
+            return _canvasBuffer;
         }
 
         partial void OnOverlayClosedPartial()
@@ -82,6 +144,9 @@ namespace StationeryPack.UI
             }
 
             _isDraggingCanvas = false;
+            _dragTargetPage = null;
+            _dragTargetCanvas = null;
+            _dragTargetPageRect = Rect.zero;
             _erasedDuringCurrentDrag = false;
             _erasedPenDuringCurrentDrag = false;
             _erasedStrokesInDrag = 0;
@@ -92,27 +157,22 @@ namespace StationeryPack.UI
         private void ResetCaretBlinkVisible()
         {
             _caretBlinkPhaseOrigin = Time.realtimeSinceStartup;
-            if (!_lastCaretBlinkState)
-            {
-                _lastCaretBlinkState = true;
-                _markupDirty = true;
-            }
+            _lastCaretBlinkState = true;
         }
 
         partial void UpdateTextAndInkInputPartial()
         {
             float elapsed = Mathf.Max(0f, Time.realtimeSinceStartup - _caretBlinkPhaseOrigin);
-            bool blink = ((int)(elapsed * 2f) & 1) == 0 && _activeTool == NotebookEditTool.WriteText;
-            if (blink != _lastCaretBlinkState)
-            {
-                _lastCaretBlinkState = blink;
-                _markupDirty = true;
-            }
+            _lastCaretBlinkState = ((int)(elapsed * 2f) & 1) == 0 && _activeTool == NotebookEditTool.WriteText;
         }
 
         partial void DisposeCanvasPartial()
         {
             _canvasBuffer.Dispose();
+            _rightCanvasBuffer.Dispose();
+            _leftBufferPageId = string.Empty;
+            _rightBufferPageId = string.Empty;
+            _inactiveMarkupPageId = string.Empty;
             _richPageTextStyle = null;
             _measureLineStyle = null;
             _lineMetricsMeasured = false;
@@ -127,6 +187,8 @@ namespace StationeryPack.UI
             }
 
             EnsurePageTextStyle();
+            EnsureBufferSynced(_canvasBuffer, ref _leftBufferPageId, page);
+
             RuledPaperLayout paperLayout = RuledPaperLayout.Compute(
                 pageRect.width,
                 pageRect.height,
@@ -136,12 +198,7 @@ namespace StationeryPack.UI
             // Draw pixel-sharp horizontal rules and vertical margin aligned with the active font's exact line pitch
             RenderPaperRuleGrid(pageRect, paperLayout);
 
-            // Inner ruled margin area aligned 1:1 with the rendered horizontal paper lines
-            Rect textRect = new(
-                Mathf.Round(pageRect.x + paperLayout.TextLeftOffset),
-                Mathf.Round(pageRect.y + paperLayout.TextTopOffset),
-                paperLayout.TextWidth,
-                paperLayout.TextHeight);
+            Rect textRect = ComputeTextRect(pageRect, paperLayout);
 
             int prevCaret = _textCursor.CaretIndex;
             _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
@@ -152,41 +209,269 @@ namespace StationeryPack.UI
 
             if (!IsActionInProgress && !IsAnyDropdownOpen)
             {
-                HandlePageKeyboardEvents(page, paperLayout);
-                HandlePageMouseEvents(page, pageRect, textRect, paperLayout);
+                HandlePageKeyboardEvents(page, paperLayout, _canvasBuffer);
+                HandlePageMouseEvents(page, pageRect, textRect, paperLayout, _canvasBuffer);
             }
 
             if (_markupDirty)
             {
-                bool showCaret = _activeTool == NotebookEditTool.WriteText && !IsActionInProgress && _lastCaretBlinkState;
-                _cachedRichMarkup = _textCursor.BuildRichTextMarkup(page, showCaret);
+                _cachedRichMarkup = _textCursor.BuildRichTextMarkup(page, showCaret: false);
                 _markupDirty = false;
             }
 
             GUI.Label(textRect, _cachedRichMarkup, _richPageTextStyle);
-
-            // Overlay freehand ink sketches, manual pen strikethrough lines, and abrasive paper scuffs
+            DrawTextCaretOverlay(page, textRect, paperLayout);
             GUI.DrawTexture(pageRect, _canvasBuffer.Texture);
+
+            RenderToolOverlayCursor(pageRect);
+        }
+
+        partial void RenderSpreadPagesPartial(
+            Rect leftPageRect,
+            NotebookPageContent leftPage,
+            int leftPageIndex,
+            Rect rightPageRect,
+            NotebookPageContent? rightPage,
+            int rightPageIndex,
+            int activePageIndex)
+        {
+            EnsurePageTextStyle();
+            EnsureBufferSynced(_canvasBuffer, ref _leftBufferPageId, leftPage);
+            EnsureBufferSynced(_rightCanvasBuffer, ref _rightBufferPageId, rightPage);
+
+            RuledPaperLayout leftLayout = RuledPaperLayout.Compute(
+                leftPageRect.width,
+                leftPageRect.height,
+                _cachedSingleLineHeight,
+                _cachedLinePitch);
+            RuledPaperLayout rightLayout = RuledPaperLayout.Compute(
+                rightPageRect.width,
+                rightPageRect.height,
+                _cachedSingleLineHeight,
+                _cachedLinePitch);
+
+            RenderPaperRuleGrid(leftPageRect, leftLayout);
+            if (rightPage != null)
+            {
+                RenderPaperRuleGrid(rightPageRect, rightLayout);
+            }
+
+            Rect leftTextRect = ComputeTextRect(leftPageRect, leftLayout);
+            Rect rightTextRect = ComputeTextRect(rightPageRect, rightLayout);
+
+            bool rightIsActive = rightPage != null && activePageIndex == rightPageIndex;
+            NotebookPageContent activePage = rightIsActive ? rightPage! : leftPage;
+            NotebookCanvasBuffer activeBuffer = rightIsActive ? _rightCanvasBuffer : _canvasBuffer;
+            RuledPaperLayout activeLayout = rightIsActive ? rightLayout : leftLayout;
+
+            int prevCaret = _textCursor.CaretIndex;
+            _textCursor.ClampToVisibleLines(activePage, activeLayout.VisibleLineCount);
+            if (_textCursor.CaretIndex != prevCaret)
+            {
+                _markupDirty = true;
+            }
 
             if (!IsActionInProgress && !IsAnyDropdownOpen)
             {
-                // Live preview line while dragging a straight horizontal/angled strikethrough stroke
-                if (_isDraggingCanvas && _activeTool == NotebookEditTool.StrikeThrough && _activeStroke is { Points.Count: >= 1 })
+                HandlePageKeyboardEvents(activePage, activeLayout, activeBuffer);
+                HandleSpreadMouseEvents(
+                    leftPage, leftPageIndex, leftPageRect, leftTextRect, leftLayout,
+                    rightPage, rightPageIndex, rightPageRect, rightTextRect, rightLayout,
+                    ref activePageIndex);
+            }
+
+            // Re-evaluate active side in case a MouseDown click switched focus between left and right sheets
+            rightIsActive = rightPage != null && activePageIndex == rightPageIndex;
+            activePage = rightIsActive ? rightPage! : leftPage;
+            NotebookPageContent? inactivePage = rightIsActive ? leftPage : rightPage;
+
+            if (_markupDirty)
+            {
+                _cachedRichMarkup = _textCursor.BuildRichTextMarkup(activePage, showCaret: false);
+                _markupDirty = false;
+            }
+
+            if (inactivePage != null)
+            {
+                if (_inactiveMarkupDirty || _inactiveMarkupPageId != inactivePage.PageId)
+                {
+                    _cachedInactiveMarkup = _textCursor.BuildRichTextMarkup(inactivePage, showCaret: false);
+                    _inactiveMarkupPageId = inactivePage.PageId;
+                    _inactiveMarkupDirty = false;
+                }
+            }
+            else
+            {
+                _cachedInactiveMarkup = string.Empty;
+                _inactiveMarkupPageId = string.Empty;
+                _inactiveMarkupDirty = false;
+            }
+
+            GUI.Label(leftTextRect, rightIsActive ? _cachedInactiveMarkup : _cachedRichMarkup, _richPageTextStyle);
+            if (!rightIsActive)
+            {
+                DrawTextCaretOverlay(leftPage, leftTextRect, leftLayout);
+            }
+            GUI.DrawTexture(leftPageRect, _canvasBuffer.Texture);
+
+            if (rightPage != null)
+            {
+                GUI.Label(rightTextRect, rightIsActive ? _cachedRichMarkup : _cachedInactiveMarkup, _richPageTextStyle);
+                if (rightIsActive)
+                {
+                    DrawTextCaretOverlay(rightPage, rightTextRect, rightLayout);
+                }
+                GUI.DrawTexture(rightPageRect, _rightCanvasBuffer.Texture);
+            }
+
+            // Render active stroke preview or eraser zone ring over whichever visible sheet is targeted
+            if (!IsActionInProgress && !IsAnyDropdownOpen)
+            {
+                if (_isDraggingCanvas &&
+                    _activeTool == NotebookEditTool.StrikeThrough &&
+                    _activeStroke is { Points.Count: >= 1 } &&
+                    _dragTargetPageRect.width > 1f)
                 {
                     Vector2 mouseGui = GetMouseGuiPosition();
-                    if (TryToNormalizedPagePoint(pageRect, mouseGui, out PagePoint curPt))
+                    if (TryToNormalizedPagePoint(_dragTargetPageRect, mouseGui, out PagePoint curPt))
                     {
-                        DrawPreviewStrikeCursor(pageRect, _strikeStartPoint, curPt);
+                        DrawPreviewStrikeCursor(_dragTargetPageRect, _strikeStartPoint, curPt);
                     }
                 }
                 else if (_activeTool == NotebookEditTool.Erase && _eraserRingTex != null)
                 {
-                    DrawEraserZoneCursor(pageRect);
+                    Vector2 mouseGui = GetMouseGuiPosition();
+                    if (leftPageRect.Contains(mouseGui))
+                    {
+                        DrawEraserZoneCursor(leftPageRect);
+                    }
+                    else if (rightPage != null && rightPageRect.Contains(mouseGui))
+                    {
+                        DrawEraserZoneCursor(rightPageRect);
+                    }
                 }
             }
         }
 
-        private void HandlePageKeyboardEvents(NotebookPageContent page, in RuledPaperLayout paperLayout)
+        private static Rect ComputeTextRect(Rect pageRect, in RuledPaperLayout paperLayout) =>
+            new(
+                Mathf.Round(pageRect.x + paperLayout.TextLeftOffset),
+                Mathf.Round(pageRect.y + paperLayout.TextTopOffset),
+                paperLayout.TextWidth,
+                paperLayout.TextHeight);
+
+        private void RenderToolOverlayCursor(Rect pageRect)
+        {
+            if (IsActionInProgress || IsAnyDropdownOpen)
+            {
+                return;
+            }
+
+            if (_isDraggingCanvas && _activeTool == NotebookEditTool.StrikeThrough && _activeStroke is { Points.Count: >= 1 })
+            {
+                Vector2 mouseGui = GetMouseGuiPosition();
+                if (TryToNormalizedPagePoint(pageRect, mouseGui, out PagePoint curPt))
+                {
+                    DrawPreviewStrikeCursor(pageRect, _strikeStartPoint, curPt);
+                }
+            }
+            else if (_activeTool == NotebookEditTool.Erase && _eraserRingTex != null)
+            {
+                DrawEraserZoneCursor(pageRect);
+            }
+        }
+
+        private void HandleSpreadMouseEvents(
+            NotebookPageContent leftPage,
+            int leftPageIndex,
+            Rect leftPageRect,
+            Rect leftTextRect,
+            in RuledPaperLayout leftLayout,
+            NotebookPageContent? rightPage,
+            int rightPageIndex,
+            Rect rightPageRect,
+            Rect rightTextRect,
+            in RuledPaperLayout rightLayout,
+            ref int activePageIndex)
+        {
+            Event? ev = Event.current;
+            if (ev == null)
+            {
+                return;
+            }
+
+            // Finish any in-progress stroke or erase on the exact sheet where the drag started
+            if (ev.rawType == EventType.MouseUp && ev.button == 0 && _isDraggingCanvas)
+            {
+                if (_activeTool == NotebookEditTool.StrikeThrough &&
+                    _activeStroke != null &&
+                    _dragTargetCanvas != null &&
+                    _dragTargetPageRect.width > 1f)
+                {
+                    if (TryToNormalizedPagePoint(_dragTargetPageRect, ev.mousePosition, out PagePoint endPt))
+                    {
+                        _activeStroke.Points.Add(endPt);
+                        _dragTargetCanvas.DrawSegmentIncremental(_strikeStartPoint, endPt, _activeStroke.Color, _activeStroke.Thickness);
+                    }
+                }
+                ResetCanvasDragPartial();
+                ev.Use();
+                return;
+            }
+
+            // Continue an active drag strictly against its originating sheet
+            if (ev.type == EventType.MouseDrag && ev.button == 0 && _isDraggingCanvas && _dragTargetPage != null && _dragTargetCanvas != null)
+            {
+                bool draggingRight = rightPage != null && ReferenceEquals(_dragTargetPage, rightPage);
+                Rect targetRect = draggingRight ? rightPageRect : leftPageRect;
+                Rect targetTextRect = draggingRight ? rightTextRect : leftTextRect;
+                RuledPaperLayout targetLayout = draggingRight ? rightLayout : leftLayout;
+                HandlePageMouseEvents(_dragTargetPage, targetRect, targetTextRect, targetLayout, _dragTargetCanvas);
+                return;
+            }
+
+            if (leftPageRect.Contains(ev.mousePosition))
+            {
+                if (ev.type == EventType.MouseDown && ev.button == 0 && activePageIndex != leftPageIndex)
+                {
+                    if (FocusVisibleSpreadPage(leftPageIndex))
+                    {
+                        activePageIndex = leftPageIndex;
+                    }
+                }
+
+                HandlePageMouseEvents(
+                    leftPage,
+                    leftPageRect,
+                    leftTextRect,
+                    leftLayout,
+                    _canvasBuffer);
+                return;
+            }
+
+            if (rightPage != null && rightPageRect.Contains(ev.mousePosition))
+            {
+                if (ev.type == EventType.MouseDown && ev.button == 0 && activePageIndex != rightPageIndex)
+                {
+                    if (FocusVisibleSpreadPage(rightPageIndex))
+                    {
+                        activePageIndex = rightPageIndex;
+                    }
+                }
+
+                HandlePageMouseEvents(
+                    rightPage,
+                    rightPageRect,
+                    rightTextRect,
+                    rightLayout,
+                    _rightCanvasBuffer);
+            }
+        }
+
+        private void HandlePageKeyboardEvents(
+            NotebookPageContent page,
+            in RuledPaperLayout paperLayout,
+            NotebookCanvasBuffer activeCanvas)
         {
             Event? ev = Event.current;
             if (ev == null || ev.type != EventType.KeyDown)
@@ -365,7 +650,7 @@ namespace StationeryPack.UI
                     }
                     if (erasedPen && perm.LeavesPaperScuffOnPen)
                     {
-                        _canvasBuffer.RebuildFromPage(page);
+                        activeCanvas.RebuildFromPage(page);
                     }
                     MarkActiveContentDirty();
                     _markupDirty = true;
@@ -431,7 +716,8 @@ namespace StationeryPack.UI
             NotebookPageContent page,
             Rect pageRect,
             Rect textRect,
-            in RuledPaperLayout paperLayout)
+            in RuledPaperLayout paperLayout,
+            NotebookCanvasBuffer targetCanvas)
         {
             Event? ev = Event.current;
             if (ev == null)
@@ -446,7 +732,7 @@ namespace StationeryPack.UI
                     if (TryToNormalizedPagePoint(pageRect, ev.mousePosition, out PagePoint endPt))
                     {
                         _activeStroke.Points.Add(endPt);
-                        _canvasBuffer.DrawSegmentIncremental(_strikeStartPoint, endPt, _activeStroke.Color, _activeStroke.Thickness);
+                        targetCanvas.DrawSegmentIncremental(_strikeStartPoint, endPt, _activeStroke.Color, _activeStroke.Thickness);
                     }
                 }
                 ResetCanvasDragPartial();
@@ -492,6 +778,9 @@ namespace StationeryPack.UI
                     }
 
                     _isDraggingCanvas = true;
+                    _dragTargetPage = page;
+                    _dragTargetCanvas = targetCanvas;
+                    _dragTargetPageRect = pageRect;
                     _strikeStartPoint = normPt;
                     _activeStroke = new InkStroke
                     {
@@ -503,19 +792,22 @@ namespace StationeryPack.UI
 
                     if (_activeTool == NotebookEditTool.FreehandDraw)
                     {
-                        _canvasBuffer.DrawSegmentIncremental(normPt, normPt, _activeInkColor, BrushThickness);
+                        targetCanvas.DrawSegmentIncremental(normPt, normPt, _activeInkColor, BrushThickness);
                     }
                     ev.Use();
                 }
                 else if (_activeTool == NotebookEditTool.Erase)
                 {
                     _isDraggingCanvas = true;
+                    _dragTargetPage = page;
+                    _dragTargetCanvas = targetCanvas;
+                    _dragTargetPageRect = pageRect;
                     _erasedDuringCurrentDrag = false;
                     _erasedPenDuringCurrentDrag = false;
                     _erasedStrokesInDrag = 0;
                     _erasedPencilTextCharsInDrag = 0;
                     _erasedPenTextCharsInDrag = 0;
-                    ApplyCanvasEraseAt(page, normPt, pageRect, textRect, paperLayout, ev.mousePosition);
+                    ApplyCanvasEraseAt(page, normPt, pageRect, textRect, paperLayout, ev.mousePosition, targetCanvas);
                     ev.Use();
                 }
             }
@@ -527,13 +819,13 @@ namespace StationeryPack.UI
                     if (prev.DistanceSquaredTo(normPt) >= 0.000004f)
                     {
                         _activeStroke.Points.Add(normPt);
-                        _canvasBuffer.DrawSegmentIncremental(prev, normPt, _activeStroke.Color, _activeStroke.Thickness);
+                        targetCanvas.DrawSegmentIncremental(prev, normPt, _activeStroke.Color, _activeStroke.Thickness);
                     }
                     ev.Use();
                 }
                 else if (_activeTool == NotebookEditTool.Erase)
                 {
-                    ApplyCanvasEraseAt(page, normPt, pageRect, textRect, paperLayout, ev.mousePosition);
+                    ApplyCanvasEraseAt(page, normPt, pageRect, textRect, paperLayout, ev.mousePosition, targetCanvas);
                     ev.Use();
                 }
             }
@@ -618,22 +910,6 @@ namespace StationeryPack.UI
                 return;
             }
 
-            // Compensate for the inline blinking '|' width when clicking right of the visible caret on the same line
-            if (_lastCaretBlinkState && layoutText.Length > 0 && _cachedCaretGlyphWidth > 0.5f)
-            {
-                int currentLine = NotebookPageBounds.GetLineIndexAt(layoutText, _textCursor.CaretIndex);
-                if (clickedLine == currentLine)
-                {
-                    NotebookPageBounds.GetLineBoundsAt(layoutText, _textCursor.CaretIndex, out int lineStart, out _);
-                    int prefixLen = Math.Clamp(_textCursor.CaretIndex - lineStart, 0, layoutText.Length - lineStart);
-                    float caretX = prefixLen > 0 ? MeasurePlainLineWidth(layoutText.Substring(lineStart, prefixLen)) : 0f;
-                    if (localX > caretX + _cachedCaretGlyphWidth * 0.5f)
-                    {
-                        localX -= _cachedCaretGlyphWidth;
-                    }
-                }
-            }
-
             int targetIndex = NotebookPageBounds.ResolveCaretIndexAtPoint(
                 layoutText,
                 localX,
@@ -643,7 +919,28 @@ namespace StationeryPack.UI
 
             _textCursor.SetCaretIndex(page, targetIndex, maxVisibleLines);
             ResetCaretBlinkVisible();
-            _markupDirty = true;
+        }
+
+        private void DrawTextCaretOverlay(NotebookPageContent page, Rect textRect, in RuledPaperLayout paperLayout)
+        {
+            if (_caretTex == null ||
+                _activeTool != NotebookEditTool.WriteText ||
+                IsActionInProgress ||
+                !_lastCaretBlinkState)
+            {
+                return;
+            }
+
+            (float localX, float localY) = NotebookPageBounds.ResolveCaretLocalPosition(
+                page.GetLayoutText(),
+                _textCursor.CaretIndex,
+                paperLayout,
+                MeasurePlainLineWidth);
+
+            float caretHeight = Mathf.Max(12f, Mathf.Round(_cachedSingleLineHeight * 0.90f));
+            float caretX = Mathf.Min(Mathf.Round(textRect.x + localX), textRect.xMax - 2f);
+            float caretY = Mathf.Round(textRect.y + localY + Mathf.Max(0f, (_cachedSingleLineHeight - caretHeight) * 0.45f));
+            GUI.DrawTexture(new Rect(caretX, caretY, 2f, caretHeight), _caretTex);
         }
 
         private float MeasurePlainLineWidth(string lineText)
@@ -667,7 +964,8 @@ namespace StationeryPack.UI
             Rect pageRect,
             Rect textRect,
             in RuledPaperLayout paperLayout,
-            Vector2 mousePos)
+            Vector2 mousePos,
+            NotebookCanvasBuffer targetCanvas)
         {
             ErasePermission perm = GetCurrentErasePermission();
             if (!perm.CanEraseAnything)
@@ -729,7 +1027,7 @@ namespace StationeryPack.UI
 
                 if (removedStrokes > 0 || (erasedPenChars > 0 && perm.LeavesPaperScuffOnPen))
                 {
-                    _canvasBuffer.RebuildFromPage(page);
+                    targetCanvas.RebuildFromPage(page);
                 }
 
                 MarkActiveContentDirty();
@@ -742,11 +1040,12 @@ namespace StationeryPack.UI
 
         private void FinishActiveStroke()
         {
-            NotebookPageContent? page = ActivePage;
+            NotebookPageContent? page = _dragTargetPage ?? ActivePage;
             if (page != null && _activeStroke is { Points.Count: > 0 })
             {
                 page.Strokes.Add(_activeStroke);
-                _canvasBuffer.RebuildFromPage(page);
+                NotebookCanvasBuffer buffer = _dragTargetCanvas ?? GetCanvasBufferForPage(page);
+                buffer.RebuildFromPage(page);
                 MarkActiveContentDirty();
 
                 if (TryResolveActiveWriter(out InventoryToolItem writer, out _) && writer.InstanceId != 0)
@@ -866,10 +1165,7 @@ namespace StationeryPack.UI
                     RuledPaperLayout.SampleLineCount,
                     targetSize);
                 _cachedSingleLineHeight = h1 >= 10f ? h1 : _cachedLinePitch;
-
-                float caretW = _measureLineStyle.CalcSize(new GUIContent("|")).x;
-                _cachedCaretGlyphWidth = Mathf.Max(2f, caretW);
-                _cachedCaretReserveWidth = Mathf.Max(6f, Mathf.Ceil(caretW) + 4f);
+                _cachedCaretReserveWidth = 4f;
 
                 _lineMetricsMeasured = h1 >= 10f && hSample > h1;
             }
