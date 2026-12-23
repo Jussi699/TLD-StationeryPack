@@ -126,6 +126,7 @@ namespace StationeryPack.UI
             RenderTopToolbar(topBarRect);
             RenderPaperBody(bodyRect);
             RenderBottomBar(bottomBarRect);
+            RenderBookmarkRibbonTail(bodyRect, IsTwoPageSpreadActive);
             RenderOpenDropdownPopup(outerRect);
 
             GUI.enabled = prevEnabled;
@@ -147,15 +148,16 @@ namespace StationeryPack.UI
             }
         }
 
-        private float MeasureButtonWidth(string label, float minWidth = 54f)
+        private float MeasureButtonWidth(string label, float minWidth = 54f, bool hasIcon = false)
         {
+            float iconExtra = hasIcon ? 16f : 0f;
             if (_btnStyle == null)
             {
-                return Mathf.Max(minWidth, label.Length * 8.5f + 18f);
+                return Mathf.Max(minWidth, label.Length * 8.5f + 18f + iconExtra);
             }
 
             Vector2 size = _btnStyle.CalcSize(new GUIContent(label));
-            return Mathf.Max(minWidth, Mathf.Ceil(size.x) + 14f);
+            return Mathf.Max(minWidth, Mathf.Ceil(size.x) + 12f + iconExtra);
         }
 
         private void RenderPaperBody(Rect bodyRect)
@@ -163,19 +165,21 @@ namespace StationeryPack.UI
             if (_isTornPageMode)
             {
                 Rect tornRect = new(bodyRect.x + 24f, bodyRect.y + 8f, bodyRect.width - 48f, bodyRect.height - 16f);
+                if (_leatherEdgeShadeTopTex != null)
+                {
+                    GUI.DrawTexture(new Rect(tornRect.x + 3f, tornRect.yMax, tornRect.width, 8f), _leatherEdgeShadeTopTex);
+                }
                 GUI.DrawTexture(tornRect, _paperTex);
                 RenderPageCanvasAndTextPartial(tornRect);
                 return;
             }
 
-            // Leather cover base
-            GUI.DrawTexture(bodyRect, _leatherTex);
+            // Detailed stitched leather cover, burnished bevel rim, and sculpted left spine (or spread notch)
+            RenderDetailedLeatherCover(bodyRect, IsTwoPageSpreadActive);
 
             if (_activeNotebook is not { HasPages: true })
             {
-                Rect emptySpine = new(bodyRect.x + 14f, bodyRect.y + 10f, NotebookSpreadLayout.SingleSpineWidth, bodyRect.height - 20f);
-                GUI.DrawTexture(emptySpine, _spineTex);
-                Rect emptyRect = new(emptySpine.xMax + 4f, bodyRect.y + 14f, bodyRect.width - 56f, bodyRect.height - 28f);
+                Rect emptyRect = new(bodyRect.x + 40f, bodyRect.y + 14f, bodyRect.width - 56f, bodyRect.height - 28f);
                 GUI.Label(
                     emptyRect,
                     "Все листы вырваны — осталась кожаная обложка.\nПодшей новую стопку бумаги кнопкой снизу!",
@@ -185,12 +189,18 @@ namespace StationeryPack.UI
 
             if (!IsTwoPageSpreadActive)
             {
-                Rect spineRect = new(bodyRect.x + 14f, bodyRect.y + 10f, NotebookSpreadLayout.SingleSpineWidth, bodyRect.height - 20f);
-                GUI.DrawTexture(spineRect, _spineTex);
+                Rect pageRect = new(bodyRect.x + 40f, bodyRect.y + 14f, bodyRect.width - 56f, bodyRect.height - 28f);
+                RenderPageStackBackdrop(pageRect, _activeNotebook.PageCount, showLeftStack: false, showRightStack: true);
 
-                Rect pageRect = new(spineRect.xMax + 4f, bodyRect.y + 14f, bodyRect.width - 56f, bodyRect.height - 28f);
+                // Unchanged ruled paper sheet
                 GUI.DrawTexture(pageRect, _paperTex);
                 RenderPageCanvasAndTextPartial(pageRect);
+
+                // Soft binding tuck shadow along the left edge where the sheet enters the sculpted spine
+                if (_creaseShadowRightTex != null)
+                {
+                    GUI.DrawTexture(new Rect(pageRect.x, pageRect.y, 14f, pageRect.height), _creaseShadowRightTex);
+                }
                 return;
             }
 
@@ -219,6 +229,15 @@ namespace StationeryPack.UI
 
             NotebookPageContent leftPage = _activeNotebook.Pages[vis.LeftPageIndex];
             NotebookPageContent? rightPage = vis.HasRightPage ? _activeNotebook.Pages[vis.RightPageIndex] : null;
+
+            int leftStackPages = Math.Max(1, vis.LeftPageIndex + 1);
+            int rightStackPages = Math.Max(0, _activeNotebook.PageCount - vis.LeftPageIndex - 1);
+
+            RenderPageStackBackdrop(leftPageRect, leftStackPages, showLeftStack: true, showRightStack: false);
+            if (rightPage != null)
+            {
+                RenderPageStackBackdrop(rightPageRect, rightStackPages, showLeftStack: false, showRightStack: true);
+            }
 
             GUI.DrawTexture(leftPageRect, _paperTex);
             if (rightPage != null)
@@ -283,9 +302,9 @@ namespace StationeryPack.UI
 
         private void RenderBottomBar(Rect rect)
         {
-            GUI.DrawTexture(rect, _toolbarBgTex);
+            DrawFramedPanel(rect);
 
-            bool compactBar = rect.width < 790f;
+            bool compactBar = rect.width < 810f;
 
             float closeW = MeasureButtonWidth("Закрыть [Esc]", 104f);
             float rightX = rect.xMax - 12f - closeW;
@@ -326,11 +345,10 @@ namespace StationeryPack.UI
 
                 // Single-page / Two-page spread view toggle directly under the notebook
                 GUI.enabled = prevEnabled;
-                string viewLabel = compactBar
-                    ? (spread ? "2 стр." : "1 стр.")
-                    : (spread ? "Вид: 2 стр." : "Вид: 1 стр.");
-                float viewW = MeasureButtonWidth(viewLabel, compactBar ? 58f : 86f);
-                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, viewW, 30f), viewLabel, spread ? _btnActiveStyle : _btnStyle))
+                Texture2D? viewIcon = compactBar ? null : (spread ? _iconSpreadPagesTex : _iconSinglePageTex);
+                string viewLabel = spread ? "2 стр." : "1 стр.";
+                float viewW = MeasureButtonWidth(viewLabel, compactBar ? 58f : 74f, hasIcon: viewIcon != null);
+                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, viewW, 30f), viewLabel, spread ? _btnActiveStyle : _btnStyle, viewIcon))
                 {
                     ToggleTwoPageSpread();
                 }
@@ -338,24 +356,30 @@ namespace StationeryPack.UI
 
                 bool confirmingTear = Time.realtimeSinceStartup <= _tearConfirmDeadline;
                 string tearLabel = confirmingTear ? "Точно вырвать?" : "Вырвать лист";
-                float tearW = MeasureButtonWidth(tearLabel, 108f);
+                Texture2D? tearIcon = compactBar ? null : _iconTearPageTex;
+                float tearW = MeasureButtonWidth(tearLabel, 112f, hasIcon: tearIcon != null);
                 rightX -= tearW + 6f;
 
                 GUI.enabled = prevEnabled && _activeNotebook.HasPages;
-                if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, tearW, 30f), tearLabel, confirmingTear ? _btnDangerConfirmStyle : _btnDangerStyle))
+                if (DrawNotebookButton(
+                        new Rect(rightX, rect.y + 9f, tearW, 30f),
+                        tearLabel,
+                        confirmingTear ? _btnDangerConfirmStyle : _btnDangerStyle,
+                        tearIcon))
                 {
                     HandleTearPageClicked();
                 }
 
                 bool canSew = _activeNotebook.CanAddPaperStack(out int toAdd) && _hasPaperStackInInv && _hasSewingKitInInv;
+                Texture2D? sewIcon = compactBar ? null : _iconSewNeedleTex;
                 string sewLabel = _activeNotebook.PageCount >= NotebookDocument.MaxPageCount
                     ? "Макс. 60 стр."
                     : (compactBar ? $"+{Math.Max(1, toAdd)} стр." : $"+{Math.Max(1, toAdd)} стр. (Шитьё)");
-                float sewW = MeasureButtonWidth(sewLabel, compactBar ? 74f : 120f);
+                float sewW = MeasureButtonWidth(sewLabel, compactBar ? 74f : 126f, hasIcon: sewIcon != null);
                 rightX -= sewW + 6f;
 
                 GUI.enabled = prevEnabled && _activeNotebook.PageCount < NotebookDocument.MaxPageCount;
-                if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, sewW, 30f), sewLabel, canSew ? _btnActiveStyle : _btnStyle))
+                if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, sewW, 30f), sewLabel, canSew ? _btnActiveStyle : _btnStyle, sewIcon))
                 {
                     HandleAddPaperStackClicked();
                 }
@@ -384,7 +408,7 @@ namespace StationeryPack.UI
                 return;
             }
 
-            GUI.DrawTexture(rect, _toolbarBgTex);
+            DrawFramedPanel(rect);
             GUI.Label(new Rect(rect.x + 12f, rect.y + 2f, rect.width - 24f, rect.height - 4f), _statusMessage, _statusStyle);
         }
 
@@ -398,7 +422,7 @@ namespace StationeryPack.UI
                 modalW,
                 modalH);
 
-            GUI.DrawTexture(box, _toolbarBgTex);
+            DrawFramedPanel(box);
 
             GUI.Label(new Rect(box.x + 14f, box.y + 10f, box.width - 28f, 24f), title, _progressLabelStyle);
 
@@ -411,14 +435,34 @@ namespace StationeryPack.UI
             GUI.Label(new Rect(box.x + 14f, box.y + 64f, box.width - 28f, 20f), "Нажми [Esc] для отмены", _statusStyle);
         }
 
-        private bool DrawNotebookButton(Rect rect, string label, GUIStyle? style)
+        private bool DrawNotebookButton(Rect rect, string label, GUIStyle? style, Texture2D? icon = null)
         {
             if (GUI.enabled && rect.Contains(GetMouseGuiPosition()))
             {
                 _hoveringAnyButtonThisFrame = true;
             }
 
-            return GUI.Button(rect, label, style);
+            GUIStyle? effectiveStyle = icon != null ? ResolveIconVariantStyle(style) : style;
+            bool clicked = GUI.Button(rect, label, effectiveStyle);
+
+            if (icon != null)
+            {
+                Rect iconRect = new(
+                    Mathf.Round(rect.x + 7f),
+                    Mathf.Round(rect.y + (rect.height - 14f) * 0.5f),
+                    14f,
+                    14f);
+
+                Color prev = GUI.color;
+                if (!GUI.enabled)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, 0.45f);
+                }
+                GUI.DrawTexture(iconRect, icon);
+                GUI.color = prev;
+            }
+
+            return clicked;
         }
 
         private void SetPointerHandCursor(bool useHand)
@@ -449,7 +493,7 @@ namespace StationeryPack.UI
         private void DrawModeTab(Rect rect, string label, NotebookEditTool tool)
         {
             bool active = _activeTool == tool;
-            if (DrawNotebookButton(rect, label, active ? _btnActiveStyle : _btnStyle))
+            if (DrawNotebookButton(rect, label, active ? _btnActiveStyle : _btnStyle, GetModeMiniIcon(tool)))
             {
                 CloseActiveDropdown();
                 ResetCanvasDragPartial();
@@ -462,7 +506,8 @@ namespace StationeryPack.UI
 
         private void EnsureRenderResources()
         {
-            _backdropTex ??= MakeSolidTex(new Color(0.05f, 0.05f, 0.06f, 0.72f));
+            _backdropTex ??= MakeSolidTex(new Color(0.05f, 0.05f, 0.06f, 0.76f));
+            EnsureThemeResources();
             _leatherTex ??= MakeSolidTex(new Color(0.27f, 0.15f, 0.08f, 1f));
             _spineTex ??= MakeSolidTex(new Color(0.16f, 0.09f, 0.05f, 1f));
             _centerSeamTex ??= MakeCenterSeamTexture(48, 128);
@@ -501,7 +546,7 @@ namespace StationeryPack.UI
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft
             };
-            _titleStyle.normal.textColor = new Color(0.92f, 0.88f, 0.78f);
+            _titleStyle.normal.textColor = new Color(0.93f, 0.94f, 0.95f);
 
             _pageInfoStyle = new GUIStyle(GUI.skin.label)
             {
@@ -542,30 +587,33 @@ namespace StationeryPack.UI
             };
             _progressLabelStyle.normal.textColor = new Color(0.94f, 0.92f, 0.86f);
 
-            _btnStyle = MakeButtonStyle(_btnNormalTex, new Color(0.90f, 0.90f, 0.92f));
-            _btnActiveStyle = MakeButtonStyle(_btnActiveTex, Color.white);
-            _btnDangerStyle = MakeButtonStyle(_btnDangerTex, new Color(0.96f, 0.92f, 0.92f));
-            _btnDangerConfirmStyle = MakeButtonStyle(_btnDangerConfirmTex, Color.white);
-            _btnInkBlackStyle = MakeButtonStyle(_btnInkBlackTex, new Color(0.94f, 0.94f, 0.96f));
-            _btnInkBlueStyle = MakeButtonStyle(_btnInkBlueTex, Color.white);
-            _btnInkRedStyle = MakeButtonStyle(_btnInkRedTex, Color.white);
-            _btnInkGreenStyle = MakeButtonStyle(_btnInkGreenTex, Color.white);
+            _btnStyle = MakeButtonStyle(_btnNormalTex!, _btnNormalHoverTex, new Color(0.89f, 0.91f, 0.93f));
+            _btnActiveStyle = MakeButtonStyle(_btnActiveTex!, _btnActiveHoverTex, Color.white);
+            _btnDangerStyle = MakeButtonStyle(_btnDangerTex!, _btnDangerHoverTex, new Color(0.97f, 0.93f, 0.93f));
+            _btnDangerConfirmStyle = MakeButtonStyle(_btnDangerConfirmTex!, _btnDangerConfirmHoverTex, Color.white);
+            _btnInkBlackStyle = MakeButtonStyle(_btnInkBlackTex!, _btnInkBlackHoverTex, new Color(0.94f, 0.95f, 0.96f));
+            _btnInkBlueStyle = MakeButtonStyle(_btnInkBlueTex!, _btnInkBlueHoverTex, Color.white);
+            _btnInkRedStyle = MakeButtonStyle(_btnInkRedTex!, _btnInkRedHoverTex, Color.white);
+            _btnInkGreenStyle = MakeButtonStyle(_btnInkGreenTex!, _btnInkGreenHoverTex, Color.white);
+            RebuildIconButtonStyles();
             _stylesValid = true;
         }
 
-        private static GUIStyle MakeButtonStyle(Texture2D bg, Color textCol)
+        private static GUIStyle MakeButtonStyle(Texture2D bg, Texture2D? hoverBg, Color textCol)
         {
+            Texture2D effectiveHover = hoverBg != null ? hoverBg : bg;
             var st = new GUIStyle(GUI.skin.button)
             {
                 fontSize = 12,
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false,
-                padding = new RectOffset(8, 8, 3, 3)
+                border = new RectOffset(4, 4, 4, 4),
+                padding = new RectOffset(10, 10, 3, 3)
             };
             st.normal.background = bg;
-            st.hover.background = bg;
-            st.active.background = bg;
+            st.hover.background = effectiveHover;
+            st.active.background = effectiveHover;
             st.normal.textColor = textCol;
             st.hover.textColor = Color.white;
             st.active.textColor = Color.white;
@@ -863,6 +911,7 @@ namespace StationeryPack.UI
             DestroyTex(ref _dropdownBorderTex);
             DestroyTex(ref _selectionOutlineTex);
             DestroyTex(ref _handCursorTex);
+            DisposeThemeTextures();
             DisposeCanvasPartial();
             _stylesValid = false;
         }

@@ -128,22 +128,35 @@ namespace StationeryPack.UI
 
         private void RenderTopToolbar(Rect rect)
         {
-            GUI.DrawTexture(rect, _toolbarBgTex);
+            DrawFramedPanel(rect);
 
             string header = _isTornPageMode
                 ? "ВЫРВАННЫЙ ЛИСТ ИЗ БЛОКНОТА"
                 : "ПОХОДНЫЙ КОЖАНЫЙ БЛОКНОТ";
-            GUI.Label(new Rect(rect.x + 14f, rect.y + 6f, 290f, 24f), header, _titleStyle);
+            GUI.Label(new Rect(rect.x + 14f, rect.y + 7f, 290f, 24f), header, _titleStyle);
 
-            // Mode buttons (Top-Right)
-            float modeBtnW = 98f;
-            float mx = rect.xMax - (modeBtnW * 4f + 26f);
-            DrawModeTab(new Rect(mx, rect.y + 6f, modeBtnW, 26f), "Текст", NotebookEditTool.WriteText);
-            DrawModeTab(new Rect(mx + modeBtnW + 4f, rect.y + 6f, modeBtnW, 26f), "Рисунок", NotebookEditTool.FreehandDraw);
-            DrawModeTab(new Rect(mx + (modeBtnW + 4f) * 2f, rect.y + 6f, modeBtnW, 26f), "Зачеркнуть", NotebookEditTool.StrikeThrough);
-            DrawModeTab(new Rect(mx + (modeBtnW + 4f) * 3f, rect.y + 6f, modeBtnW, 26f), "Ластик", NotebookEditTool.Erase);
+            // Mode buttons (Top-Right) measured dynamically with mini-icons so labels never clip
+            float wText = MeasureButtonWidth("Текст", 82f, hasIcon: true);
+            float wDraw = MeasureButtonWidth("Рисунок", 94f, hasIcon: true);
+            float wStrike = MeasureButtonWidth("Зачеркнуть", 110f, hasIcon: true);
+            float wErase = MeasureButtonWidth("Ластик", 86f, hasIcon: true);
+            const float modeGap = 5f;
 
-            float row2Y = rect.y + 40f;
+            float mx = rect.xMax - 12f - (wText + wDraw + wStrike + wErase + modeGap * 3f);
+            DrawModeTab(new Rect(mx, rect.y + 6f, wText, 27f), "Текст", NotebookEditTool.WriteText);
+            mx += wText + modeGap;
+            DrawModeTab(new Rect(mx, rect.y + 6f, wDraw, 27f), "Рисунок", NotebookEditTool.FreehandDraw);
+            mx += wDraw + modeGap;
+            DrawModeTab(new Rect(mx, rect.y + 6f, wStrike, 27f), "Зачеркнуть", NotebookEditTool.StrikeThrough);
+            mx += wStrike + modeGap;
+            DrawModeTab(new Rect(mx, rect.y + 6f, wErase, 27f), "Ластик", NotebookEditTool.Erase);
+
+            if (_toolbarDividerTex != null)
+            {
+                GUI.DrawTexture(new Rect(rect.x + 12f, rect.y + 37f, rect.width - 24f, 1f), _toolbarDividerTex);
+            }
+
+            float row2Y = rect.y + 42f;
             float startX = rect.x + 14f;
             float availableWidth = rect.width - 28f;
 
@@ -184,7 +197,8 @@ namespace StationeryPack.UI
             for (int i = 0; i < writers.Count; i++)
             {
                 string label = BuildWriterButtonLabel(writers[i]);
-                _rowItemWidthsBuffer.Add(MeasureButtonWidth(label, 84f));
+                bool hasIcon = GetToolMiniIcon(writers[i].GearName) != null;
+                _rowItemWidthsBuffer.Add(MeasureButtonWidth(label, 96f, hasIcon));
             }
 
             float fullOverflowW = MeasureButtonWidth("Остальное... ▾", 112f);
@@ -211,7 +225,7 @@ namespace StationeryPack.UI
                     ? GetInkColorButtonStyle(_multiPenInkColor)
                     : (selected ? _btnActiveStyle : _btnStyle);
 
-                if (DrawNotebookButton(btnRect, label, style))
+                if (DrawNotebookButton(btnRect, label, style, GetToolMiniIcon(tool.GearName)))
                 {
                     SelectWritingTool(tool, toggleMultiPenDropdown: isMulti, btnRect);
                 }
@@ -348,7 +362,8 @@ namespace StationeryPack.UI
             for (int i = 0; i < erasers.Count; i++)
             {
                 string label = BuildEraserButtonLabel(erasers[i]);
-                _rowItemWidthsBuffer.Add(MeasureButtonWidth(label, 110f));
+                bool hasIcon = GetToolMiniIcon(erasers[i].GearName) != null;
+                _rowItemWidthsBuffer.Add(MeasureButtonWidth(label, 120f, hasIcon));
             }
 
             float fullOverflowW = MeasureButtonWidth("Остальное... ▾", 112f);
@@ -368,7 +383,7 @@ namespace StationeryPack.UI
                 string label = BuildEraserButtonLabel(er);
                 float w = _rowItemWidthsBuffer[i];
                 bool active = er.InstanceId == _selectedEraserInstanceId;
-                if (DrawNotebookButton(new Rect(x, startY, w, 28f), label, active ? _btnActiveStyle : _btnStyle))
+                if (DrawNotebookButton(new Rect(x, startY, w, 28f), label, active ? _btnActiveStyle : _btnStyle, GetToolMiniIcon(er.GearName)))
                 {
                     _selectedEraserInstanceId = er.InstanceId;
                     CloseActiveDropdown();
@@ -508,7 +523,8 @@ namespace StationeryPack.UI
             for (int i = 0; i < items.Count; i++)
             {
                 string lbl = isEraseMode ? BuildEraserButtonLabel(items[i]) : BuildWriterButtonLabel(items[i]);
-                maxLabelW = Mathf.Max(maxLabelW, MeasureButtonWidth(lbl, 180f));
+                bool hasIcon = GetToolMiniIcon(items[i].GearName) != null;
+                maxLabelW = Mathf.Max(maxLabelW, MeasureButtonWidth(lbl, 190f, hasIcon));
                 contentH += rowH;
                 if (i > 0)
                 {
@@ -539,10 +555,11 @@ namespace StationeryPack.UI
                 string lbl = isEraseMode ? BuildEraserButtonLabel(tool) : BuildWriterButtonLabel(tool);
                 Rect rowRect = new(popupX + pad, y, itemW, rowH);
 
+                Texture2D? itemIcon = GetToolMiniIcon(tool.GearName);
                 if (isEraseMode)
                 {
                     bool active = tool.InstanceId == _selectedEraserInstanceId;
-                    if (DrawNotebookButton(rowRect, lbl, active ? _btnActiveStyle : _btnStyle))
+                    if (DrawNotebookButton(rowRect, lbl, active ? _btnActiveStyle : _btnStyle, itemIcon))
                     {
                         _selectedEraserInstanceId = tool.InstanceId;
                         CloseActiveDropdown();
@@ -558,7 +575,7 @@ namespace StationeryPack.UI
                         ? GetInkColorButtonStyle(_multiPenInkColor)
                         : (selected ? _btnActiveStyle : _btnStyle);
 
-                    if (DrawNotebookButton(rowRect, lbl, style))
+                    if (DrawNotebookButton(rowRect, lbl, style, itemIcon))
                     {
                         SelectWritingTool(tool, toggleMultiPenDropdown: false, rowRect);
                         CloseActiveDropdown();
@@ -607,7 +624,7 @@ namespace StationeryPack.UI
             {
                 GUI.DrawTexture(new Rect(rect.x - 1f, rect.y - 1f, rect.width + 2f, rect.height + 2f), _dropdownBorderTex);
             }
-            GUI.DrawTexture(rect, _toolbarBgTex);
+            DrawFramedPanel(rect);
         }
 
         private void DrawButtonSelectionOutline(Rect rect)
