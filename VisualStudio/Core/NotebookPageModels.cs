@@ -34,6 +34,8 @@ namespace StationeryPack.Core
             float dy = Y - other.Y;
             return dx * dx + dy * dy;
         }
+
+        public float DistanceTo(PagePoint other) => MathF.Sqrt(DistanceSquaredTo(other));
     }
 
     /// <summary>
@@ -71,6 +73,25 @@ namespace StationeryPack.Core
         public WritingInstrumentKind Instrument { get; set; } = WritingInstrumentKind.Pencil;
         public float Thickness { get; set; } = 2f;
         public List<PagePoint> Points { get; set; } = new();
+
+        /// <summary>
+        /// Computes total polyline length in normalized page coordinates.
+        /// </summary>
+        public float ComputeNormalizedLength()
+        {
+            if (Points.Count < 2)
+            {
+                return 0f;
+            }
+
+            float length = 0f;
+            for (int i = 1; i < Points.Count; i++)
+            {
+                length += Points[i - 1].DistanceTo(Points[i]);
+            }
+
+            return length;
+        }
 
         public InkStroke Clone() => new()
         {
@@ -443,33 +464,96 @@ namespace StationeryPack.Core
             bool leaveScuffOnPenErase,
             out bool erasedAnyPenStroke)
         {
-            erasedAnyPenStroke = false;
-            if (radius <= 0f || Strokes.Count == 0 || (!canErasePencil && !canErasePen))
+            int count = EraseStrokesAt(
+                center,
+                radius,
+                canErasePencil,
+                canErasePen,
+                leaveScuffOnPenErase,
+                out _,
+                out float erasedPenLength,
+                out _);
+            erasedAnyPenStroke = erasedPenLength > 0f;
+            return count;
+        }
+
+        /// <summary>
+        /// Erases portions of freehand or straight strokes inside <c>(center, radius)</c> and reports
+        /// thickness-weighted normalized stroke lengths removed for accurate eraser durability wear.
+        /// </summary>
+        public int EraseStrokesAt(
+            PagePoint center,
+            float radius,
+            bool canErasePencil,
+            bool canErasePen,
+            bool leaveScuffOnPenErase,
+            out float erasedPencilWeightedLength,
+            out float erasedPenWeightedLength,
+            out bool blockedByPermanentPen)
+        {
+            erasedPencilWeightedLength = 0f;
+            erasedPenWeightedLength = 0f;
+            blockedByPermanentPen = false;
+
+            if (radius <= 0f || Strokes.Count == 0)
             {
                 return 0;
             }
 
             float rSq = radius * radius;
             int modifiedStrokes = 0;
+            bool hitPenStroke = false;
             var updatedStrokes = new List<InkStroke>(Strokes.Count);
 
             foreach (InkStroke stroke in Strokes)
             {
+                if (stroke.Points.Count == 0)
+                {
+                    continue;
+                }
+
                 bool allowed = (stroke.Instrument == WritingInstrumentKind.Pencil && canErasePencil)
                             || (stroke.Instrument == WritingInstrumentKind.Pen && canErasePen);
-                if (!allowed || stroke.Points.Count == 0)
+                if (!allowed)
                 {
+                    if (stroke.Instrument == WritingInstrumentKind.Pen &&
+                        !blockedByPermanentPen &&
+                        StrokeIntersectsCircle(stroke, center, rSq))
+                    {
+                        blockedByPermanentPen = true;
+                    }
+
                     updatedStrokes.Add(stroke);
                     continue;
                 }
 
+                float beforeLen = stroke.ComputeNormalizedLength();
                 if (ClipStrokeOutsideCircle(stroke, center, rSq, out List<InkStroke> survivingPieces))
                 {
                     modifiedStrokes++;
+                    float afterLen = 0f;
+                    for (int i = 0; i < survivingPieces.Count; i++)
+                    {
+                        afterLen += survivingPieces[i].ComputeNormalizedLength();
+                    }
+
+                    // Single-point dots have 0 polyline length, so count an erased dot as one char-width unit
+                    float removedLen = stroke.Points.Count == 1
+                        ? WritingToolResolver.NormalizedStrokeLengthPerCharacter
+                        : MathF.Max(0.001f, beforeLen - afterLen);
+                    float thicknessWeight = Math.Clamp(stroke.Thickness / 2.5f, 0.75f, 2.0f);
+                    float weightedRemoved = removedLen * thicknessWeight;
+
                     if (stroke.Instrument == WritingInstrumentKind.Pen)
                     {
-                        erasedAnyPenStroke = true;
+                        hitPenStroke = true;
+                        erasedPenWeightedLength += weightedRemoved;
                     }
+                    else
+                    {
+                        erasedPencilWeightedLength += weightedRemoved;
+                    }
+
                     updatedStrokes.AddRange(survivingPieces);
                 }
                 else
@@ -481,13 +565,46 @@ namespace StationeryPack.Core
             if (modifiedStrokes > 0)
             {
                 Strokes = updatedStrokes;
-                if (erasedAnyPenStroke && leaveScuffOnPenErase)
+                if (hitPenStroke && leaveScuffOnPenErase)
                 {
                     AddScuffMark(center.X, center.Y, Math.Max(0.012f, radius * 0.92f), intensity: 0.42f);
                 }
             }
 
             return modifiedStrokes;
+        }
+
+        private static bool StrokeIntersectsCircle(InkStroke stroke, PagePoint center, float radiusSquared)
+        {
+            List<PagePoint> pts = stroke.Points;
+            if (pts.Count == 0)
+            {
+                return false;
+            }
+
+            if (pts.Count == 1)
+            {
+                return pts[0].DistanceSquaredTo(center) <= radiusSquared;
+            }
+
+            for (int i = 1; i < pts.Count; i++)
+            {
+                PagePoint a = pts[i - 1];
+                PagePoint b = pts[i];
+                float abx = b.X - a.X;
+                float aby = b.Y - a.Y;
+                float lenSq = abx * abx + aby * aby;
+                float t = lenSq > 1e-10f
+                    ? Math.Clamp(((center.X - a.X) * abx + (center.Y - a.Y) * aby) / lenSq, 0f, 1f)
+                    : 0f;
+                PagePoint closest = new(a.X + abx * t, a.Y + aby * t);
+                if (closest.DistanceSquaredTo(center) <= radiusSquared)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool ClipStrokeOutsideCircle(

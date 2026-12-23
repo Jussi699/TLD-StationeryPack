@@ -95,10 +95,66 @@ namespace StationeryPack.Core
         public const float SandEraserPenInkWearPercent = 4.50f;
 
         /// <summary>
+        /// Normalized page stroke length (~11 px on a ~780 px page) equivalent to erasing one typed character,
+        /// so erasing drawn lines consumes eraser durability at the same rate as erasing text of matching width.
+        /// </summary>
+        public const float NormalizedStrokeLengthPerCharacter = 0.014f;
+
+        /// <summary>
         /// Converts a configured durability setting (characters erased per 1% condition loss) into per-character wear percentage.
         /// </summary>
         public static float ComputeEraserWearPerCharacter(float charsPerPercent) =>
             1.0f / Math.Clamp(charsPerPercent, 1.0f, 100.0f);
+
+        /// <summary>
+        /// Converts thickness-weighted normalized stroke length into character-equivalent erase units.
+        /// </summary>
+        public static float ConvertStrokeLengthToCharacterUnits(float weightedNormalizedLength) =>
+            weightedNormalizedLength <= 0f
+                ? 0f
+                : weightedNormalizedLength / NormalizedStrokeLengthPerCharacter;
+
+        /// <summary>
+        /// Computes total eraser condition wear (%) for an erase action combining erased text characters
+        /// and erased freehand/straight stroke lengths.
+        /// </summary>
+        public static float ComputeEraseWearPercent(
+            in ErasePermission permission,
+            int erasedPencilChars,
+            float erasedPencilStrokeWeightedLength,
+            int erasedPenChars,
+            float erasedPenStrokeWeightedLength)
+        {
+            if (!permission.RequiresInventoryItem || permission.UsedToolInstanceId == 0)
+            {
+                return 0f;
+            }
+
+            float totalWear = 0f;
+
+            float pencilStrokeUnits = ConvertStrokeLengthToCharacterUnits(erasedPencilStrokeWeightedLength);
+            if (erasedPencilStrokeWeightedLength > 0f && pencilStrokeUnits < 1f)
+            {
+                pencilStrokeUnits = 1f;
+            }
+
+            float totalPencilUnits = Math.Max(0, erasedPencilChars) + pencilStrokeUnits;
+            if (totalPencilUnits > 0f)
+            {
+                totalWear += totalPencilUnits * permission.ConditionCostOnPencil;
+            }
+
+            float penStrokeUnits = ConvertStrokeLengthToCharacterUnits(erasedPenStrokeWeightedLength);
+            float totalPenUnits = Math.Max(0, erasedPenChars) + penStrokeUnits;
+            if (totalPenUnits > 0f)
+            {
+                // Charge 1 abrasive scrape tick for up to 3 char-equivalents, scaling linearly for longer pen strokes
+                float penTicks = totalPenUnits <= 3f ? 1f : totalPenUnits / 3f;
+                totalWear += penTicks * permission.ConditionCostOnPen;
+            }
+
+            return totalWear;
+        }
 
         private static readonly InkColor[] MultiPenColors =
         {

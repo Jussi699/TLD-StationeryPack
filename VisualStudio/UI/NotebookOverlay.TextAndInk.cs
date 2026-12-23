@@ -40,8 +40,11 @@ namespace StationeryPack.UI
         private Rect _dragTargetPageRect;
         private int _typedCharsSinceWear;
         private bool _erasedDuringCurrentDrag;
-        private bool _erasedPenDuringCurrentDrag;
-        private int _erasedStrokesInDrag;
+        private ErasePermission _dragErasePermission;
+        private bool _dragEraserBroke;
+        private float _appliedEraseWearInDrag;
+        private float _erasedPencilStrokeLengthInDrag;
+        private float _erasedPenStrokeLengthInDrag;
         private int _erasedPencilTextCharsInDrag;
         private int _erasedPenTextCharsInDrag;
 
@@ -140,7 +143,7 @@ namespace StationeryPack.UI
 
             if (_erasedDuringCurrentDrag)
             {
-                CommitDragEraseWear();
+                FlushIncrementalEraseWear(finalFlush: true);
             }
 
             _isDraggingCanvas = false;
@@ -148,8 +151,11 @@ namespace StationeryPack.UI
             _dragTargetCanvas = null;
             _dragTargetPageRect = Rect.zero;
             _erasedDuringCurrentDrag = false;
-            _erasedPenDuringCurrentDrag = false;
-            _erasedStrokesInDrag = 0;
+            _dragErasePermission = default;
+            _dragEraserBroke = false;
+            _appliedEraseWearInDrag = 0f;
+            _erasedPencilStrokeLengthInDrag = 0f;
+            _erasedPenStrokeLengthInDrag = 0f;
             _erasedPencilTextCharsInDrag = 0;
             _erasedPenTextCharsInDrag = 0;
         }
@@ -803,8 +809,11 @@ namespace StationeryPack.UI
                     _dragTargetCanvas = targetCanvas;
                     _dragTargetPageRect = pageRect;
                     _erasedDuringCurrentDrag = false;
-                    _erasedPenDuringCurrentDrag = false;
-                    _erasedStrokesInDrag = 0;
+                    _dragErasePermission = GetCurrentErasePermission();
+                    _dragEraserBroke = false;
+                    _appliedEraseWearInDrag = 0f;
+                    _erasedPencilStrokeLengthInDrag = 0f;
+                    _erasedPenStrokeLengthInDrag = 0f;
                     _erasedPencilTextCharsInDrag = 0;
                     _erasedPenTextCharsInDrag = 0;
                     ApplyCanvasEraseAt(page, normPt, pageRect, textRect, paperLayout, ev.mousePosition, targetCanvas);
@@ -967,12 +976,33 @@ namespace StationeryPack.UI
             Vector2 mousePos,
             NotebookCanvasBuffer targetCanvas)
         {
-            ErasePermission perm = GetCurrentErasePermission();
+            if (_dragEraserBroke)
+            {
+                return;
+            }
+
+            ErasePermission perm = _dragErasePermission.CanEraseAnything
+                ? _dragErasePermission
+                : GetCurrentErasePermission();
+
             if (!perm.CanEraseAnything)
             {
                 ShowStatus("Нет ластика в инвентаре!");
                 return;
             }
+
+            if (perm.RequiresInventoryItem && perm.UsedToolInstanceId != 0)
+            {
+                bool stillUsable = _inventoryTools.Any(t => t.InstanceId == perm.UsedToolInstanceId && t.IsUsable);
+                if (!stillUsable)
+                {
+                    _dragEraserBroke = true;
+                    ShowStatus("Ластик полностью стёрся!");
+                    return;
+                }
+            }
+
+            _dragErasePermission = perm;
 
             float normRadius = ComputeNormalizedEraseRadius();
             int removedStrokes = page.EraseStrokesAt(
@@ -981,7 +1011,9 @@ namespace StationeryPack.UI
                 perm.CanErasePencil,
                 perm.CanErasePen,
                 perm.LeavesPaperScuffOnPen,
-                out bool hitPenStroke);
+                out float erasedPencilStrokeLen,
+                out float erasedPenStrokeLen,
+                out bool blockedPenStroke);
 
             float rx = normRadius * pageRect.width;
             float ry = normRadius * pageRect.height;
@@ -1009,14 +1041,10 @@ namespace StationeryPack.UI
             if (removedStrokes > 0 || removedText > 0)
             {
                 _erasedDuringCurrentDrag = true;
-                _erasedStrokesInDrag += removedStrokes;
+                _erasedPencilStrokeLengthInDrag += erasedPencilStrokeLen;
+                _erasedPenStrokeLengthInDrag += erasedPenStrokeLen;
                 _erasedPencilTextCharsInDrag += erasedPencilChars;
                 _erasedPenTextCharsInDrag += erasedPenChars;
-
-                if (hitPenStroke || erasedPenChars > 0)
-                {
-                    _erasedPenDuringCurrentDrag = true;
-                }
 
                 if (removedText > 0)
                 {
@@ -1031,8 +1059,9 @@ namespace StationeryPack.UI
                 }
 
                 MarkActiveContentDirty();
+                FlushIncrementalEraseWear(finalFlush: false);
             }
-            else if (blockedPenText)
+            else if (blockedPenText || blockedPenStroke)
             {
                 ShowStatus("Чернила ручки нельзя стереть обычным ластиком! Используй «Зачеркнуть», песчаный ластик или вырви лист.");
             }
@@ -1058,35 +1087,44 @@ namespace StationeryPack.UI
             _activeStroke = null;
         }
 
-        private void CommitDragEraseWear()
+        private void FlushIncrementalEraseWear(bool finalFlush)
         {
-            ErasePermission perm = GetCurrentErasePermission();
-            if (!perm.RequiresInventoryItem || perm.UsedToolInstanceId == 0)
+            if (!_dragErasePermission.RequiresInventoryItem || _dragErasePermission.UsedToolInstanceId == 0)
             {
                 return;
             }
 
-            float totalWear = 0f;
-            if (_erasedStrokesInDrag > 0)
+            float targetTotalWear = WritingToolResolver.ComputeEraseWearPercent(
+                _dragErasePermission,
+                _erasedPencilTextCharsInDrag,
+                _erasedPencilStrokeLengthInDrag,
+                _erasedPenTextCharsInDrag,
+                _erasedPenStrokeLengthInDrag);
+
+            float deltaWear = targetTotalWear - _appliedEraseWearInDrag;
+            if (deltaWear <= 0.0001f)
             {
-                totalWear += _erasedPenDuringCurrentDrag ? perm.ConditionCostOnPen : perm.ConditionCostOnPencil;
+                return;
             }
 
-            if (_erasedPencilTextCharsInDrag > 0)
+            if (!finalFlush && deltaWear < 0.25f)
             {
-                totalWear += _erasedPencilTextCharsInDrag * perm.ConditionCostOnPencil;
+                return;
             }
 
-            if (_erasedPenTextCharsInDrag > 0)
-            {
-                // Charge 1 abrasive wear tick per up to 3 scraped pen letters during a continuous drag
-                int penTicks = Math.Max(1, (_erasedPenTextCharsInDrag + 2) / 3);
-                totalWear += penTicks * perm.ConditionCostOnPen;
-            }
+            NotebookInventoryBridge.ApplyToolWear(_dragErasePermission.UsedToolInstanceId, deltaWear);
+            _appliedEraseWearInDrag = targetTotalWear;
+            RefreshAvailableTools(force: true);
 
-            if (totalWear > 0f)
+            bool stillUsable = _inventoryTools.Any(t =>
+                t.InstanceId == _dragErasePermission.UsedToolInstanceId && t.IsUsable);
+            if (!stillUsable)
             {
-                NotebookInventoryBridge.ApplyToolWear(perm.UsedToolInstanceId, totalWear);
+                _dragEraserBroke = true;
+                if (!finalFlush)
+                {
+                    ShowStatus("Ластик полностью стёрся!");
+                }
             }
         }
 
