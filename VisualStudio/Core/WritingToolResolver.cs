@@ -83,7 +83,7 @@ namespace StationeryPack.Core
         public const float PencilWriteWearPercent = 0.20f;
 
         /// <summary>Default number of erased pencil characters per 1% eraser condition loss.</summary>
-        public const float DefaultEraserCharsPerPercent = 6.0f;
+        public const float DefaultEraserCharsPerPercent = 24.0f;
 
         public const float DualEraserPencilWearPercent = 1.0f / DefaultEraserCharsPerPercent;
         public const float SandEraserPencilWearPercent = 1.0f / DefaultEraserCharsPerPercent;

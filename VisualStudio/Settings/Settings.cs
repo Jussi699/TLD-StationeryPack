@@ -51,9 +51,9 @@ namespace StationeryPack.Settings
         internal const float DefaultScissorsSpeedBonusPercent = 40f;
         internal const KeyCode DefaultQuickOpenNotebookKey = KeyCode.N;
         internal const float DefaultNotebookFontSize = 18f;
-        internal const float DefaultDualEraserCharsPerPercent = 6f;
-        internal const float DefaultBuiltInEraserCharsPerPercent = 6f;
-        internal const float DefaultSandEraserPencilCharsPerPercent = 6f;
+        internal const float DefaultDualEraserCharsPerPercent = 24f;
+        internal const float DefaultBuiltInEraserCharsPerPercent = 24f;
+        internal const float DefaultSandEraserPencilCharsPerPercent = 24f;
         internal const float DefaultSandEraserPenWearPercent = 4.5f;
         internal const float DefaultSinglePenWriteWearPercent = 0.20f;
         internal const float DefaultMultiPenWriteWearPercent = 0.30f;
@@ -118,18 +118,18 @@ namespace StationeryPack.Settings
         [Section("Writing & Eraser Wear")]
 
         [Name("Rubber Eraser Durability (Chars / 1%)")]
-        [Description("Pencil characters erased per 1% condition loss on the Dual Rubber Eraser (default 6 = 1% wear per 6 characters).")]
-        [Slider(1f, 20f, 20, NumberFormat = "{0:F0}")]
+        [Description("Pencil characters erased per 1% condition loss on the Dual Rubber Eraser (default 24 = 1% wear per 24 characters).")]
+        [Slider(1f, 60f, 60, NumberFormat = "{0:F0}")]
         public float dualEraserCharsPerPercent = DefaultDualEraserCharsPerPercent;
 
         [Name("Pencil Built-in Eraser (Chars / 1%)")]
-        [Description("Pencil characters erased per 1% condition loss when erasing with a Pencil with Eraser (default 6 = 1% wear per 6 characters).")]
-        [Slider(1f, 20f, 20, NumberFormat = "{0:F0}")]
+        [Description("Pencil characters erased per 1% condition loss when erasing with a Pencil with Eraser (default 24 = 1% wear per 24 characters).")]
+        [Slider(1f, 60f, 60, NumberFormat = "{0:F0}")]
         public float builtInEraserCharsPerPercent = DefaultBuiltInEraserCharsPerPercent;
 
         [Name("Sand Eraser on Pencil (Chars / 1%)")]
-        [Description("Pencil characters erased per 1% condition loss on the Abrasive Sand Eraser (default 6 = 1% wear per 6 characters).")]
-        [Slider(1f, 20f, 20, NumberFormat = "{0:F0}")]
+        [Description("Pencil characters erased per 1% condition loss on the Abrasive Sand Eraser (default 24 = 1% wear per 24 characters).")]
+        [Slider(1f, 60f, 60, NumberFormat = "{0:F0}")]
         public float sandEraserPencilCharsPerPercent = DefaultSandEraserPencilCharsPerPercent;
 
         [Name("Sand Eraser on Pen Ink (% Wear)")]
