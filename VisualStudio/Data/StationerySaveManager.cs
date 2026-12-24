@@ -19,6 +19,7 @@ namespace StationeryPack.Data
         };
 
         private readonly string _baseDirectory;
+        private readonly string _normalizedBasePrefix;
         private readonly Dictionary<string, NotebookIndexEntry> _notebooksByGuid = new(StringComparer.Ordinal);
         private readonly Dictionary<int, NotebookIndexEntry> _notebooksByInstance = new();
         private readonly Dictionary<string, TornPageIndexEntry> _tornPagesByGuid = new(StringComparer.Ordinal);
@@ -46,6 +47,9 @@ namespace StationeryPack.Data
             }
 
             Directory.CreateDirectory(_baseDirectory);
+            string fullBase = Path.GetFullPath(_baseDirectory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            _normalizedBasePrefix = fullBase + Path.DirectorySeparatorChar;
         }
 
         public string BaseDirectory => _baseDirectory;
@@ -121,45 +125,56 @@ namespace StationeryPack.Data
                     return;
                 }
 
-                foreach (NotebookIndexEntry nb in index.Notebooks)
+                if (index.Notebooks != null)
                 {
-                    if (string.IsNullOrWhiteSpace(nb.DocumentId))
+                    foreach (NotebookIndexEntry nb in index.Notebooks)
                     {
-                        continue;
-                    }
+                        if (nb == null || string.IsNullOrWhiteSpace(nb.DocumentId))
+                        {
+                            continue;
+                        }
 
-                    if (!string.IsNullOrWhiteSpace(nb.ItemGuid))
-                    {
-                        _notebooksByGuid[nb.ItemGuid] = nb;
-                    }
-                    if (nb.InstanceId != 0)
-                    {
-                        _notebooksByInstance[nb.InstanceId] = nb;
+                        nb.DocumentId = SanitizeEntityId(nb.DocumentId);
+                        if (!string.IsNullOrWhiteSpace(nb.ItemGuid))
+                        {
+                            _notebooksByGuid[nb.ItemGuid] = nb;
+                        }
+                        if (nb.InstanceId != 0)
+                        {
+                            _notebooksByInstance[nb.InstanceId] = nb;
+                        }
                     }
                 }
 
-                foreach (TornPageIndexEntry tp in index.TornPages)
+                if (index.TornPages != null)
                 {
-                    if (string.IsNullOrWhiteSpace(tp.PageId))
+                    foreach (TornPageIndexEntry tp in index.TornPages)
                     {
-                        continue;
-                    }
+                        if (tp == null || string.IsNullOrWhiteSpace(tp.PageId))
+                        {
+                            continue;
+                        }
 
-                    if (!string.IsNullOrWhiteSpace(tp.ItemGuid))
-                    {
-                        _tornPagesByGuid[tp.ItemGuid] = tp;
-                    }
-                    if (tp.InstanceId != 0)
-                    {
-                        _tornPagesByInstance[tp.InstanceId] = tp;
+                        tp.PageId = SanitizeEntityId(tp.PageId);
+                        if (!string.IsNullOrWhiteSpace(tp.ItemGuid))
+                        {
+                            _tornPagesByGuid[tp.ItemGuid] = tp;
+                        }
+                        if (tp.InstanceId != 0)
+                        {
+                            _tornPagesByInstance[tp.InstanceId] = tp;
+                        }
                     }
                 }
 
-                foreach (string scene in index.SpawnedTabletopScenes)
+                if (index.SpawnedTabletopScenes != null)
                 {
-                    if (!string.IsNullOrWhiteSpace(scene))
+                    foreach (string scene in index.SpawnedTabletopScenes)
                     {
-                        _spawnedScenes.Add(scene);
+                        if (!string.IsNullOrWhiteSpace(scene))
+                        {
+                            _spawnedScenes.Add(scene);
+                        }
                     }
                 }
             }
@@ -245,6 +260,7 @@ namespace StationeryPack.Data
                         if (dto != null)
                         {
                             NotebookDocument loaded = StationeryDtoMapper.FromDto(dto);
+                            loaded.DocumentId = SanitizeEntityId(meta.DocumentId);
                             _loadedNotebooks[loaded.DocumentId] = loaded;
                             SyncNotebookIndexMeta(itemGuid, gearInstanceId, loaded);
                             return loaded;
@@ -276,6 +292,7 @@ namespace StationeryPack.Data
 
         public void MarkNotebookDirty(string? itemGuid, int gearInstanceId, NotebookDocument document)
         {
+            document.DocumentId = SanitizeEntityId(document.DocumentId);
             _loadedNotebooks[document.DocumentId] = document;
             _dirtyNotebookIds.Add(document.DocumentId);
             if (!string.IsNullOrWhiteSpace(itemGuid) || gearInstanceId != 0)
@@ -293,10 +310,7 @@ namespace StationeryPack.Data
 
         public void BindTornPageInstance(string? itemGuid, int tornGearInstanceId, NotebookPageContent pageContent)
         {
-            if (string.IsNullOrWhiteSpace(pageContent.PageId))
-            {
-                pageContent.PageId = Guid.NewGuid().ToString("N");
-            }
+            pageContent.PageId = SanitizeEntityId(pageContent.PageId);
 
             _loadedTornPages[pageContent.PageId] = pageContent;
             _dirtyTornPageIds.Add(pageContent.PageId);
@@ -336,6 +350,7 @@ namespace StationeryPack.Data
                         if (dto != null)
                         {
                             NotebookPageContent loaded = StationeryDtoMapper.FromPageDto(dto);
+                            loaded.PageId = SanitizeEntityId(meta.PageId);
                             _loadedTornPages[loaded.PageId] = loaded;
                             SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, loaded);
                             return loaded;
@@ -358,6 +373,7 @@ namespace StationeryPack.Data
 
         public void MarkTornPageDirty(string? itemGuid, int tornGearInstanceId, NotebookPageContent pageContent)
         {
+            pageContent.PageId = SanitizeEntityId(pageContent.PageId);
             _loadedTornPages[pageContent.PageId] = pageContent;
             _dirtyTornPageIds.Add(pageContent.PageId);
             if (!string.IsNullOrWhiteSpace(itemGuid) || tornGearInstanceId != 0)
@@ -467,7 +483,7 @@ namespace StationeryPack.Data
                         if (!stillReferenced)
                         {
                             string deadPath = GetTornPageFilePath(_activeSlot, deadPageId);
-                            if (File.Exists(deadPath))
+                            if (IsPathInsideBaseDirectory(deadPath) && File.Exists(deadPath))
                             {
                                 File.Delete(deadPath);
                             }
@@ -513,7 +529,7 @@ namespace StationeryPack.Data
             }
 
             string slotDir = GetSlotDirectory(slot);
-            if (Directory.Exists(slotDir))
+            if (IsPathInsideBaseDirectory(slotDir) && Directory.Exists(slotDir))
             {
                 try
                 {
@@ -548,7 +564,89 @@ namespace StationeryPack.Data
             }
 
             string cleaned = sb.ToString().Trim('.');
-            return string.IsNullOrWhiteSpace(cleaned) ? FallbackSlotName : cleaned;
+            if (string.IsNullOrWhiteSpace(cleaned))
+            {
+                return FallbackSlotName;
+            }
+
+            return IsReservedWindowsDeviceName(cleaned) ? "_" + cleaned : cleaned;
+        }
+
+        /// <summary>
+        /// Sanitizes a serialized <c>DocumentId</c> or <c>PageId</c> to a safe single-segment identifier
+        /// (<c>[a-zA-Z0-9_-]</c>, max 64 chars) so crafted JSON cannot traverse directories.
+        /// </summary>
+        public static string SanitizeEntityId(string? rawId)
+        {
+            if (string.IsNullOrWhiteSpace(rawId))
+            {
+                return Guid.NewGuid().ToString("N");
+            }
+
+            var sb = new System.Text.StringBuilder(Math.Min(64, rawId.Length));
+            foreach (char ch in rawId.Trim())
+            {
+                if ((ch >= 'a' && ch <= 'z') ||
+                    (ch >= 'A' && ch <= 'Z') ||
+                    (ch >= '0' && ch <= '9') ||
+                    ch is '-' or '_')
+                {
+                    sb.Append(ch);
+                    if (sb.Length >= 64)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            string cleaned = sb.ToString().Trim('-', '_');
+            if (string.IsNullOrWhiteSpace(cleaned))
+            {
+                return Guid.NewGuid().ToString("N");
+            }
+
+            return IsReservedWindowsDeviceName(cleaned) ? "id_" + cleaned : cleaned;
+        }
+
+        private static bool IsReservedWindowsDeviceName(string name)
+        {
+            int dot = name.IndexOf('.');
+            string stem = dot >= 0 ? name[..dot] : name;
+            if (stem.Equals("CON", StringComparison.OrdinalIgnoreCase) ||
+                stem.Equals("PRN", StringComparison.OrdinalIgnoreCase) ||
+                stem.Equals("AUX", StringComparison.OrdinalIgnoreCase) ||
+                stem.Equals("NUL", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (stem.Length == 4 &&
+                (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) ||
+                 stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase)) &&
+                stem[3] is >= '1' and <= '9')
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool IsPathInsideBaseDirectory(string candidatePath)
+        {
+            if (string.IsNullOrWhiteSpace(candidatePath))
+            {
+                return false;
+            }
+
+            try
+            {
+                string full = Path.GetFullPath(candidatePath);
+                return full.StartsWith(_normalizedBasePrefix, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private void ClearInMemoryState()
@@ -708,18 +806,23 @@ namespace StationeryPack.Data
             return firstLine.Length <= 48 ? firstLine : firstLine[..48] + "...";
         }
 
-        private string GetSlotDirectory(string slot) => Path.Combine(_baseDirectory, slot);
+        private string GetSlotDirectory(string slot) => Path.Combine(_baseDirectory, SanitizeSlotName(slot));
 
         private string GetIndexFilePath(string slot) => Path.Combine(GetSlotDirectory(slot), "index.json");
 
         private string GetNotebookFilePath(string slot, string docId) =>
-            Path.Combine(GetSlotDirectory(slot), "notebooks", $"{docId}.json");
+            Path.Combine(GetSlotDirectory(slot), "notebooks", $"{SanitizeEntityId(docId)}.json");
 
         private string GetTornPageFilePath(string slot, string pageId) =>
-            Path.Combine(GetSlotDirectory(slot), "pages", $"{pageId}.json");
+            Path.Combine(GetSlotDirectory(slot), "pages", $"{SanitizeEntityId(pageId)}.json");
 
-        private static void WriteTextAtomically(string targetPath, string content)
+        private void WriteTextAtomically(string targetPath, string content)
         {
+            if (!IsPathInsideBaseDirectory(targetPath))
+            {
+                throw new InvalidOperationException("Refusing to write stationery save file outside StationeryPack_Data.");
+            }
+
             string? parent = Path.GetDirectoryName(targetPath);
             if (!string.IsNullOrEmpty(parent))
             {

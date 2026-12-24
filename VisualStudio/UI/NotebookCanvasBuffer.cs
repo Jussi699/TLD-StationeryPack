@@ -103,9 +103,17 @@ namespace StationeryPack.UI
 
         private void RasterizeScuffMark(PaperScuffMark scuff)
         {
-            int cx = (int)MathF.Round(scuff.X * (Width - 1));
-            int cy = (int)MathF.Round((1f - scuff.Y) * (Height - 1));
-            int radPx = Math.Max(4, (int)MathF.Round(scuff.Radius * Width));
+            if (!float.IsFinite(scuff.X) ||
+                !float.IsFinite(scuff.Y) ||
+                !float.IsFinite(scuff.Radius) ||
+                !float.IsFinite(scuff.Intensity))
+            {
+                return;
+            }
+
+            int cx = Math.Clamp((int)MathF.Round(Math.Clamp(scuff.X, 0f, 1f) * (Width - 1)), 0, Width - 1);
+            int cy = Math.Clamp((int)MathF.Round((1f - Math.Clamp(scuff.Y, 0f, 1f)) * (Height - 1)), 0, Height - 1);
+            int radPx = Math.Clamp((int)MathF.Round(Math.Clamp(scuff.Radius, 0.005f, 0.30f) * Width), 4, Width);
             int rSq = radPx * radPx;
 
             int minX = Math.Max(0, cx - radPx);
@@ -146,9 +154,15 @@ namespace StationeryPack.UI
 
         private void RasterizeDot(PagePoint pt, Color32 col, float thickness)
         {
-            int cx = Math.Clamp((int)MathF.Round(pt.X * (Width - 1)), 0, Width - 1);
-            int cy = Math.Clamp((int)MathF.Round((1f - pt.Y) * (Height - 1)), 0, Height - 1);
-            float r = Math.Max(0.75f, thickness * 0.5f);
+            if (!float.IsFinite(pt.X) || !float.IsFinite(pt.Y))
+            {
+                return;
+            }
+
+            float safeThickness = !float.IsFinite(thickness) ? 2f : Math.Clamp(thickness, 0.5f, 16f);
+            int cx = Math.Clamp((int)MathF.Round(Math.Clamp(pt.X, 0f, 1f) * (Width - 1)), 0, Width - 1);
+            int cy = Math.Clamp((int)MathF.Round((1f - Math.Clamp(pt.Y, 0f, 1f)) * (Height - 1)), 0, Height - 1);
+            float r = Math.Max(0.75f, safeThickness * 0.5f);
             int ir = (int)MathF.Ceiling(r);
             float rSq = r * r;
 
@@ -168,22 +182,30 @@ namespace StationeryPack.UI
 
         private void RasterizeSegment(PagePoint p0, PagePoint p1, Color32 col, float thickness)
         {
-            int x0 = (int)MathF.Round(p0.X * (Width - 1));
-            int y0 = (int)MathF.Round((1f - p0.Y) * (Height - 1));
-            int x1 = (int)MathF.Round(p1.X * (Width - 1));
-            int y1 = (int)MathF.Round((1f - p1.Y) * (Height - 1));
+            if (!float.IsFinite(p0.X) || !float.IsFinite(p0.Y) || !float.IsFinite(p1.X) || !float.IsFinite(p1.Y))
+            {
+                return;
+            }
+
+            PagePoint c0 = new(Math.Clamp(p0.X, 0f, 1f), Math.Clamp(p0.Y, 0f, 1f));
+            PagePoint c1 = new(Math.Clamp(p1.X, 0f, 1f), Math.Clamp(p1.Y, 0f, 1f));
+
+            int x0 = Math.Clamp((int)MathF.Round(c0.X * (Width - 1)), 0, Width - 1);
+            int y0 = Math.Clamp((int)MathF.Round((1f - c0.Y) * (Height - 1)), 0, Height - 1);
+            int x1 = Math.Clamp((int)MathF.Round(c1.X * (Width - 1)), 0, Width - 1);
+            int y1 = Math.Clamp((int)MathF.Round((1f - c1.Y) * (Height - 1)), 0, Height - 1);
 
             int steps = Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0));
             if (steps == 0)
             {
-                RasterizeDot(p0, col, thickness);
+                RasterizeDot(c0, col, thickness);
                 return;
             }
 
             for (int i = 0; i <= steps; i++)
             {
                 float t = i / (float)steps;
-                PagePoint interp = new(p0.X + (p1.X - p0.X) * t, p0.Y + (p1.Y - p0.Y) * t);
+                PagePoint interp = new(c0.X + (c1.X - c0.X) * t, c0.Y + (c1.Y - c0.Y) * t);
                 RasterizeDot(interp, col, thickness);
             }
         }

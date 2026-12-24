@@ -157,6 +157,15 @@ namespace StationeryPack.Data
     /// </summary>
     public static class StationeryDtoMapper
     {
+        public const int MaxRunsPerPage = 2048;
+        public const int MaxRunTextLength = 4096;
+        public const int MaxTotalCharsPerPage = 16384;
+        public const int MaxStrokesPerPage = 2048;
+        public const int MaxPointsPerStroke = 4096;
+        public const int MaxScuffsPerPage = 256;
+        public const int MaxStubsPerNotebook = 64;
+        public const int MaxTitleLength = 128;
+
         public static NotebookSaveDto ToDto(NotebookDocument doc)
         {
             return new NotebookSaveDto
@@ -172,18 +181,45 @@ namespace StationeryPack.Data
 
         public static NotebookDocument FromDto(NotebookSaveDto dto)
         {
+            string rawTitle = dto.Title ?? string.Empty;
+            if (rawTitle.Length > MaxTitleLength)
+            {
+                rawTitle = rawTitle[..MaxTitleLength];
+            }
+
+            var stubs = new List<float>();
+            if (dto.TornSpineStubOffsets != null)
+            {
+                for (int i = 0; i < dto.TornSpineStubOffsets.Count && stubs.Count < MaxStubsPerNotebook; i++)
+                {
+                    float stub = dto.TornSpineStubOffsets[i];
+                    if (float.IsFinite(stub))
+                    {
+                        stubs.Add(Math.Clamp(stub, 0f, 1f));
+                    }
+                }
+            }
+
+            var pages = new List<NotebookPageContent>();
+            if (dto.Pages != null)
+            {
+                for (int i = 0; i < dto.Pages.Count && pages.Count < NotebookDocument.MaxPageCount; i++)
+                {
+                    PageSaveDto? pageDto = dto.Pages[i];
+                    if (pageDto != null)
+                    {
+                        pages.Add(FromPageDto(pageDto));
+                    }
+                }
+            }
+
             var doc = new NotebookDocument
             {
-                DocumentId = string.IsNullOrWhiteSpace(dto.DocumentId) ? Guid.NewGuid().ToString("N") : dto.DocumentId,
-                Title = dto.Title ?? string.Empty,
-                TornSpineStubOffsets = dto.TornSpineStubOffsets ?? new List<float>(),
-                Pages = (dto.Pages ?? new List<PageSaveDto>()).Select(FromPageDto).ToList()
+                DocumentId = StationerySaveManager.SanitizeEntityId(dto.DocumentId),
+                Title = rawTitle,
+                TornSpineStubOffsets = stubs,
+                Pages = pages
             };
-
-            if (doc.Pages.Count > NotebookDocument.MaxPageCount)
-            {
-                doc.Pages.RemoveRange(NotebookDocument.MaxPageCount, doc.Pages.Count - NotebookDocument.MaxPageCount);
-            }
 
             doc.CurrentPageIndex = doc.Pages.Count == 0
                 ? 0
@@ -257,41 +293,89 @@ namespace StationeryPack.Data
         {
             var page = new NotebookPageContent
             {
-                PageId = string.IsNullOrWhiteSpace(dto.PageId) ? Guid.NewGuid().ToString("N") : dto.PageId
+                PageId = StationerySaveManager.SanitizeEntityId(dto.PageId)
             };
 
             if (dto.Runs != null)
             {
-                foreach (TextRunDto r in dto.Runs)
+                int totalChars = 0;
+                int runCount = 0;
+                foreach (TextRunDto? r in dto.Runs)
                 {
-                    if (!string.IsNullOrEmpty(r.Text))
+                    if (runCount >= MaxRunsPerPage || totalChars >= MaxTotalCharsPerPage)
                     {
-                        page.AppendText(r.Text, r.Color, r.Instrument, r.Struck, r.Erased);
+                        break;
                     }
+
+                    if (r == null || string.IsNullOrEmpty(r.Text))
+                    {
+                        continue;
+                    }
+
+                    int allowedLen = Math.Min(r.Text.Length, Math.Min(MaxRunTextLength, MaxTotalCharsPerPage - totalChars));
+                    if (allowedLen <= 0)
+                    {
+                        break;
+                    }
+
+                    string safeText = allowedLen == r.Text.Length ? r.Text : r.Text[..allowedLen];
+                    InkColor safeColor = Enum.IsDefined(typeof(InkColor), r.Color) ? r.Color : InkColor.Graphite;
+                    WritingInstrumentKind safeInst = Enum.IsDefined(typeof(WritingInstrumentKind), r.Instrument)
+                        ? r.Instrument
+                        : WritingInstrumentKind.Pencil;
+
+                    page.AppendText(safeText, safeColor, safeInst, r.Struck, r.Erased);
+                    totalChars += safeText.Length;
+                    runCount++;
                 }
             }
 
             if (dto.Strokes != null)
             {
-                foreach (StrokeDto s in dto.Strokes)
+                foreach (StrokeDto? s in dto.Strokes)
                 {
-                    if (s.Coordinates == null || s.Coordinates.Length < 2)
+                    if (page.Strokes.Count >= MaxStrokesPerPage)
+                    {
+                        break;
+                    }
+
+                    if (s?.Coordinates == null || s.Coordinates.Length < 2)
                     {
                         continue;
                     }
 
-                    int ptCount = s.Coordinates.Length / 2;
+                    int ptCount = Math.Min(s.Coordinates.Length / 2, MaxPointsPerStroke);
                     var pts = new List<PagePoint>(ptCount);
                     for (int i = 0; i < ptCount; i++)
                     {
-                        pts.Add(new PagePoint(s.Coordinates[i * 2], s.Coordinates[i * 2 + 1]));
+                        float rawX = s.Coordinates[i * 2];
+                        float rawY = s.Coordinates[i * 2 + 1];
+                        if (!float.IsFinite(rawX) || !float.IsFinite(rawY))
+                        {
+                            continue;
+                        }
+
+                        pts.Add(new PagePoint(Math.Clamp(rawX, 0f, 1f), Math.Clamp(rawY, 0f, 1f)));
                     }
+
+                    if (pts.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    InkColor safeColor = Enum.IsDefined(typeof(InkColor), s.Color) ? s.Color : InkColor.Graphite;
+                    WritingInstrumentKind safeInst = Enum.IsDefined(typeof(WritingInstrumentKind), s.Instrument)
+                        ? s.Instrument
+                        : WritingInstrumentKind.Pencil;
+                    float safeThickness = !float.IsFinite(s.Thickness) || s.Thickness <= 0f
+                        ? 2f
+                        : Math.Clamp(s.Thickness, 0.5f, 12f);
 
                     page.Strokes.Add(new InkStroke
                     {
-                        Color = s.Color,
-                        Instrument = s.Instrument,
-                        Thickness = s.Thickness <= 0f ? 2f : s.Thickness,
+                        Color = safeColor,
+                        Instrument = safeInst,
+                        Thickness = safeThickness,
                         Points = pts
                     });
                 }
@@ -299,9 +383,27 @@ namespace StationeryPack.Data
 
             if (dto.Scuffs != null)
             {
-                foreach (ScuffDto sc in dto.Scuffs)
+                foreach (ScuffDto? sc in dto.Scuffs)
                 {
-                    page.ScuffMarks.Add(new PaperScuffMark(sc.X, sc.Y, sc.Radius, sc.Intensity));
+                    if (page.ScuffMarks.Count >= MaxScuffsPerPage)
+                    {
+                        break;
+                    }
+
+                    if (sc == null ||
+                        !float.IsFinite(sc.X) ||
+                        !float.IsFinite(sc.Y) ||
+                        !float.IsFinite(sc.Radius) ||
+                        !float.IsFinite(sc.Intensity))
+                    {
+                        continue;
+                    }
+
+                    page.ScuffMarks.Add(new PaperScuffMark(
+                        Math.Clamp(sc.X, 0f, 1f),
+                        Math.Clamp(sc.Y, 0f, 1f),
+                        Math.Clamp(sc.Radius, 0.005f, 0.25f),
+                        Math.Clamp(sc.Intensity, 0.02f, 1.0f)));
                 }
             }
 
