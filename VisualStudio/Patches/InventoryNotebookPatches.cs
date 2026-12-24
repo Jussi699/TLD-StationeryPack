@@ -505,17 +505,37 @@ namespace StationeryPack.Patches
             }
         }
 
+        private static void HandleDestroyedStationeryGear(GearItem? gi)
+        {
+            if (gi == null || ModMain.SaveMgr == null)
+            {
+                return;
+            }
+
+            bool isTorn = GearNames.IsTornPage(gi.name);
+            bool isNotebook = !isTorn && GearNames.IsNotebook(gi.name);
+            if (!isTorn && !isNotebook)
+            {
+                return;
+            }
+
+            string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
+            ModMain.Overlay?.CloseIfShowingItem(guid, gi.m_InstanceID);
+
+            if (isTorn)
+            {
+                ModMain.SaveMgr.MarkTornPageDestroyed(guid, gi.m_InstanceID);
+            }
+            else
+            {
+                ModMain.SaveMgr.MarkNotebookDestroyed(guid, gi.m_InstanceID);
+            }
+        }
+
         [HarmonyPatch(typeof(Inventory), nameof(Inventory.DestroyGear), new[] { typeof(GearItem) })]
         internal static class Inventory_DestroyGearItem_Patch
         {
-            public static void Prefix(GearItem gi)
-            {
-                if (gi != null && GearNames.IsTornPage(gi.name))
-                {
-                    string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
-                    ModMain.SaveMgr?.MarkTornPageDestroyed(guid, gi.m_InstanceID);
-                }
-            }
+            public static void Prefix(GearItem gi) => HandleDestroyedStationeryGear(gi);
         }
 
         [HarmonyPatch(typeof(Inventory), nameof(Inventory.DestroyGear), new[] { typeof(GameObject) })]
@@ -530,12 +550,7 @@ namespace StationeryPack.Patches
 
                 try
                 {
-                    GearItem? gi = go.GetComponent<GearItem>();
-                    if (gi != null && GearNames.IsTornPage(gi.name))
-                    {
-                        string guid = NotebookInventoryBridge.GetExistingItemGuid(gi);
-                        ModMain.SaveMgr.MarkTornPageDestroyed(guid, gi.m_InstanceID);
-                    }
+                    HandleDestroyedStationeryGear(go.GetComponent<GearItem>());
                 }
                 catch
                 {

@@ -28,6 +28,7 @@ namespace StationeryPack.Data
         private readonly Dictionary<string, NotebookPageContent> _loadedTornPages = new(StringComparer.Ordinal);
         private readonly HashSet<string> _dirtyNotebookIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _dirtyTornPageIds = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _pendingDeletedNotebookIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _pendingDeletedPageIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _spawnedScenes = new(StringComparer.OrdinalIgnoreCase);
 
@@ -55,6 +56,11 @@ namespace StationeryPack.Data
         public string BaseDirectory => _baseDirectory;
 
         public string ActiveSlot => _activeSlot;
+
+        /// <summary>
+        /// Total number of runtime <c>m_InstanceID</c> entries currently cached across notebooks and torn pages.
+        /// </summary>
+        public int TrackedInstanceBindingCount => _notebooksByInstance.Count + _tornPagesByInstance.Count;
 
         /// <summary>
         /// Switches to the specified save slot, clearing uncommitted session state from any prior slot
@@ -295,11 +301,50 @@ namespace StationeryPack.Data
             document.DocumentId = SanitizeEntityId(document.DocumentId);
             _loadedNotebooks[document.DocumentId] = document;
             _dirtyNotebookIds.Add(document.DocumentId);
+            _pendingDeletedNotebookIds.Remove(document.DocumentId);
             if (!string.IsNullOrWhiteSpace(itemGuid) || gearInstanceId != 0)
             {
                 SyncNotebookIndexMeta(itemGuid, gearInstanceId, document);
                 _indexDirty = true;
             }
+        }
+
+        /// <summary>
+        /// Marks a notebook as harvested/destroyed in memory; actual disk file removal is deferred until
+        /// <see cref="CommitActiveSlot"/> so quitting or reloading without saving rolls back cleanly.
+        /// </summary>
+        public void MarkNotebookDestroyed(int gearInstanceId) =>
+            MarkNotebookDestroyed(itemGuid: null, gearInstanceId);
+
+        public void MarkNotebookDestroyed(string? itemGuid, int gearInstanceId)
+        {
+            NotebookIndexEntry? removed = FindNotebookMeta(itemGuid, gearInstanceId);
+            if (removed == null)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(removed.ItemGuid))
+            {
+                _notebooksByGuid.Remove(removed.ItemGuid);
+            }
+            if (!string.IsNullOrWhiteSpace(itemGuid))
+            {
+                _notebooksByGuid.Remove(itemGuid);
+            }
+            if (removed.InstanceId != 0)
+            {
+                _notebooksByInstance.Remove(removed.InstanceId);
+            }
+            if (gearInstanceId != 0)
+            {
+                _notebooksByInstance.Remove(gearInstanceId);
+            }
+
+            _loadedNotebooks.Remove(removed.DocumentId);
+            _dirtyNotebookIds.Remove(removed.DocumentId);
+            _pendingDeletedNotebookIds.Add(removed.DocumentId);
+            _indexDirty = true;
         }
 
         /// <summary>
@@ -439,7 +484,7 @@ namespace StationeryPack.Data
         public void FlushDirtyToDisk(bool purgeDestroyedFiles = false)
         {
             if (!_indexDirty && _dirtyNotebookIds.Count == 0 && _dirtyTornPageIds.Count == 0 &&
-                (!purgeDestroyedFiles || _pendingDeletedPageIds.Count == 0))
+                (!purgeDestroyedFiles || (_pendingDeletedPageIds.Count == 0 && _pendingDeletedNotebookIds.Count == 0)))
             {
                 return;
             }
@@ -471,6 +516,25 @@ namespace StationeryPack.Data
                     }
                 }
                 _dirtyTornPageIds.Clear();
+
+                if (purgeDestroyedFiles && _pendingDeletedNotebookIds.Count > 0)
+                {
+                    foreach (string deadDocId in _pendingDeletedNotebookIds)
+                    {
+                        bool stillReferenced =
+                            _notebooksByGuid.Values.Any(v => v.DocumentId == deadDocId) ||
+                            _notebooksByInstance.Values.Any(v => v.DocumentId == deadDocId);
+                        if (!stillReferenced)
+                        {
+                            string deadPath = GetNotebookFilePath(_activeSlot, deadDocId);
+                            if (IsPathInsideBaseDirectory(deadPath) && File.Exists(deadPath))
+                            {
+                                File.Delete(deadPath);
+                            }
+                        }
+                    }
+                    _pendingDeletedNotebookIds.Clear();
+                }
 
                 if (purgeDestroyedFiles && _pendingDeletedPageIds.Count > 0)
                 {
@@ -659,6 +723,7 @@ namespace StationeryPack.Data
             _loadedTornPages.Clear();
             _dirtyNotebookIds.Clear();
             _dirtyTornPageIds.Clear();
+            _pendingDeletedNotebookIds.Clear();
             _pendingDeletedPageIds.Clear();
             _spawnedScenes.Clear();
             _indexDirty = false;
@@ -701,12 +766,21 @@ namespace StationeryPack.Data
         private void SyncNotebookIndexMeta(string? itemGuid, int gearInstanceId, NotebookDocument doc)
         {
             NotebookIndexEntry? existing = FindNotebookMeta(itemGuid, gearInstanceId);
+            int previousInst = existing?.InstanceId ?? 0;
             string resolvedGuid = !string.IsNullOrWhiteSpace(itemGuid)
                 ? itemGuid
                 : existing?.ItemGuid ?? string.Empty;
             int resolvedInst = gearInstanceId != 0
                 ? gearInstanceId
-                : existing?.InstanceId ?? 0;
+                : previousInst;
+
+            if (previousInst != 0 &&
+                previousInst != resolvedInst &&
+                _notebooksByInstance.TryGetValue(previousInst, out NotebookIndexEntry? staleEntry) &&
+                string.Equals(staleEntry.DocumentId, doc.DocumentId, StringComparison.Ordinal))
+            {
+                _notebooksByInstance.Remove(previousInst);
+            }
 
             var entry = new NotebookIndexEntry
             {
@@ -731,12 +805,21 @@ namespace StationeryPack.Data
         private void SyncTornPageIndexMeta(string? itemGuid, int tornGearInstanceId, NotebookPageContent page)
         {
             TornPageIndexEntry? existing = FindTornPageMeta(itemGuid, tornGearInstanceId);
+            int previousInst = existing?.InstanceId ?? 0;
             string resolvedGuid = !string.IsNullOrWhiteSpace(itemGuid)
                 ? itemGuid
                 : existing?.ItemGuid ?? string.Empty;
             int resolvedInst = tornGearInstanceId != 0
                 ? tornGearInstanceId
-                : existing?.InstanceId ?? 0;
+                : previousInst;
+
+            if (previousInst != 0 &&
+                previousInst != resolvedInst &&
+                _tornPagesByInstance.TryGetValue(previousInst, out TornPageIndexEntry? staleEntry) &&
+                string.Equals(staleEntry.PageId, page.PageId, StringComparison.Ordinal))
+            {
+                _tornPagesByInstance.Remove(previousInst);
+            }
 
             var entry = new TornPageIndexEntry
             {

@@ -66,6 +66,14 @@ namespace StationeryPack
         /// <inheritdoc/>
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
         {
+            if (!string.IsNullOrEmpty(sceneName) &&
+                sceneName.Contains("MainMenu", StringComparison.OrdinalIgnoreCase))
+            {
+                Overlay?.Close();
+                SaveMgr?.ReloadActiveSlotFromDisk();
+                return;
+            }
+
             TabletopSpawnHelper.TrySpawnInScene(sceneName, SaveMgr);
         }
 

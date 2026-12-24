@@ -125,18 +125,20 @@ namespace StationeryPack.Patches
             {
                 foreach (MethodInfo m in typeof(SaveGameSystem).GetMethods(BindingFlags.Public | BindingFlags.Static))
                 {
-                    if (m.Name == nameof(SaveGameSystem.SaveGame))
+                    if (m.Name != nameof(SaveGameSystem.SaveGame))
                     {
-                        ParameterInfo[] ps = m.GetParameters();
-                        if (ps.Length >= 1 && ps[0].ParameterType == typeof(string))
-                        {
-                            yield return m;
-                        }
+                        continue;
+                    }
+
+                    ParameterInfo[] ps = m.GetParameters();
+                    if (ps.Length == 0 || ps[0].ParameterType == typeof(string))
+                    {
+                        yield return m;
                     }
                 }
             }
 
-            public static void Postfix(string __0)
+            public static void Postfix(MethodBase __originalMethod, object?[]? __args)
             {
                 if (ModMain.SaveMgr == null)
                 {
@@ -145,11 +147,22 @@ namespace StationeryPack.Patches
 
                 try
                 {
-                    if (!string.IsNullOrWhiteSpace(__0))
+                    string? slotName = null;
+                    if (__args is { Length: > 0 } && __args[0] is string argSlot && !string.IsNullOrWhiteSpace(argSlot))
                     {
-                        ModMain.SaveMgr.EnsureActiveSlotForSave(__0);
+                        slotName = argSlot;
+                    }
+                    else
+                    {
+                        slotName = SaveGameSystem.m_CurrentSaveName;
                     }
 
+                    if (!string.IsNullOrWhiteSpace(slotName))
+                    {
+                        ModMain.SaveMgr.EnsureActiveSlotForSave(slotName);
+                    }
+
+                    _ = __originalMethod;
                     ModMain.SaveMgr.CommitActiveSlot();
                 }
                 catch (Exception ex)

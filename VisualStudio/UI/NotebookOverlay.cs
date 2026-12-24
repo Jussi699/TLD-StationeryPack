@@ -170,6 +170,25 @@ namespace StationeryPack.UI
 
         public void Close() => CloseInternal(playCloseSound: true, applyCloseCooldown: true);
 
+        /// <summary>
+        /// Closes the overlay immediately if the specified item GUID or runtime instance ID is currently open.
+        /// </summary>
+        public void CloseIfShowingItem(string? itemGuid, int gearInstanceId)
+        {
+            if (!_isOpen)
+            {
+                return;
+            }
+
+            bool matchesGuid = !string.IsNullOrWhiteSpace(itemGuid) &&
+                               string.Equals(_activeItemGuid, itemGuid, StringComparison.Ordinal);
+            bool matchesInstance = gearInstanceId != 0 && _activeGearInstanceId == gearInstanceId;
+            if (matchesGuid || matchesInstance)
+            {
+                Close();
+            }
+        }
+
         private void CloseInternal(bool playCloseSound, bool applyCloseCooldown)
         {
             if (!_isOpen)
@@ -184,7 +203,7 @@ namespace StationeryPack.UI
             ResetCanvasDragPartial();
             OnOverlayClosedPartial();
 
-            _saveManager.FlushDirtyToDisk(purgeDestroyedFiles: false);
+            // Keep uncommitted edits strictly in memory until TLD commits SaveGame so Quit/Death rollbacks stay 1:1
             _isOpen = false;
             _tearConfirmDeadline = 0f;
             _isTearingPage = false;
@@ -511,8 +530,11 @@ namespace StationeryPack.UI
                     {
                         if (!success || playerCancel)
                         {
-                            OpenNotebook(notebookInstanceId, notebookGuid);
-                            ShowStatus("Подшивка страниц отменена.", 2.5f);
+                            if (CanSafelyReopenAfterWorldAction())
+                            {
+                                OpenNotebook(notebookInstanceId, notebookGuid);
+                                ShowStatus("Подшивка страниц отменена.", 2.5f);
+                            }
                             return;
                         }
 
@@ -521,11 +543,13 @@ namespace StationeryPack.UI
                         if (sewed)
                         {
                             _saveManager.MarkNotebookDirty(notebookGuid, notebookInstanceId, doc);
-                            _saveManager.FlushDirtyToDisk(purgeDestroyedFiles: false);
                         }
 
-                        OpenNotebook(notebookInstanceId, notebookGuid);
-                        ShowStatus(msg, 4.0f);
+                        if (CanSafelyReopenAfterWorldAction())
+                        {
+                            OpenNotebook(notebookInstanceId, notebookGuid);
+                            ShowStatus(msg, 4.0f);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -549,6 +573,28 @@ namespace StationeryPack.UI
             catch (Exception ex)
             {
                 MelonLogger.Warning($"[{BuildInfo.Name}] Failed to launch native sewing progress bar: {ex.Message}");
+                return false;
+            }
+        }
+
+        private static bool CanSafelyReopenAfterWorldAction()
+        {
+            try
+            {
+                if (GameManager.IsMainMenuActive())
+                {
+                    return false;
+                }
+
+                if (GameManager.GetPlayerStruggleComponent()?.InStruggle() == true)
+                {
+                    return false;
+                }
+
+                return GameManager.GetPlayerManagerComponent() != null;
+            }
+            catch
+            {
                 return false;
             }
         }
