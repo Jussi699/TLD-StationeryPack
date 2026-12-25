@@ -48,6 +48,14 @@ namespace StationeryPack.Core
                     return;
                 }
 
+                // Check spawn chance and visited status BEFORE scanning scene colliders or marking the scene spawned,
+                // so a temporary 0% setting never permanently locks out future visits and revisits skip collider scans.
+                float spawnChance = ResolveCurrentSpawnChancePercent();
+                if (spawnChance <= 0f || saveManager.IsSceneTabletopSpawned(sceneName))
+                {
+                    return;
+                }
+
                 List<Collider> candidateDesks = FindDeskColliders();
                 if (candidateDesks.Count == 0)
                 {
@@ -55,12 +63,6 @@ namespace StationeryPack.Core
                 }
 
                 if (!saveManager.TryMarkSceneTabletopSpawned(sceneName))
-                {
-                    return;
-                }
-
-                float spawnChance = ResolveCurrentSpawnChancePercent();
-                if (spawnChance <= 0f)
                 {
                     return;
                 }

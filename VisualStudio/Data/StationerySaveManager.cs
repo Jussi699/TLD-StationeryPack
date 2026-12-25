@@ -466,6 +466,9 @@ namespace StationeryPack.Data
             _indexDirty = true;
         }
 
+        public bool IsSceneTabletopSpawned(string? sceneName) =>
+            !string.IsNullOrWhiteSpace(sceneName) && _spawnedScenes.Contains(sceneName.Trim());
+
         public bool TryMarkSceneTabletopSpawned(string sceneName)
         {
             if (string.IsNullOrWhiteSpace(sceneName) || !_spawnedScenes.Add(sceneName.Trim()))
@@ -878,7 +881,7 @@ namespace StationeryPack.Data
             string plain = page.GetPlainText();
             if (string.IsNullOrWhiteSpace(plain))
             {
-                return page.Strokes.Count > 0 ? "[Sketch]" : string.Empty;
+                return page.Strokes.Count > 0 ? NotebookDocument.SketchOnlyPreviewToken : string.Empty;
             }
 
             string firstLine = plain

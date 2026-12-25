@@ -344,7 +344,8 @@ namespace StationeryPack.Patches
                     ? $"Страниц: {pages} / {NotebookDocument.MaxPageCount}"
                     : $"Pages: {pages} / {NotebookDocument.MaxPageCount}";
 
-                string preview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: true);
+                string rawPreview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: true);
+                string preview = NotebookDocument.ResolveLocalizedPreviewText(rawPreview, ru);
                 if (string.IsNullOrWhiteSpace(preview))
                 {
                     return baseText;
@@ -358,7 +359,8 @@ namespace StationeryPack.Patches
 
             if (GearNames.IsTornPage(gi.name))
             {
-                string preview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: false);
+                string rawPreview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: false);
+                string preview = NotebookDocument.ResolveLocalizedPreviewText(rawPreview, ru);
                 if (string.IsNullOrWhiteSpace(preview))
                 {
                     return string.Empty;
@@ -420,6 +422,8 @@ namespace StationeryPack.Patches
         [HarmonyPatch]
         internal static class ItemDescriptionPage_UpdateGearItemDescription_Patch
         {
+            private static string s_LastInjectedNotesText = string.Empty;
+
             private static IEnumerable<MethodBase> TargetMethods()
             {
                 foreach (MethodInfo m in typeof(ItemDescriptionPage).GetMethods(BindingFlags.Public | BindingFlags.Instance))
@@ -433,12 +437,7 @@ namespace StationeryPack.Patches
 
             public static void Postfix(ItemDescriptionPage __instance, GearItem gi)
             {
-                if (__instance == null || gi == null || ModMain.SaveMgr == null)
-                {
-                    return;
-                }
-
-                if (!GearNames.IsNotebook(gi.name) && !GearNames.IsTornPage(gi.name))
+                if (__instance == null)
                 {
                     return;
                 }
@@ -451,11 +450,37 @@ namespace StationeryPack.Patches
                         return;
                     }
 
-                    string badge = FormatInventoryInfoBadge(gi);
+                    bool isStationeryNoteItem = gi != null &&
+                                                ModMain.SaveMgr != null &&
+                                                (GearNames.IsNotebook(gi.name) || GearNames.IsTornPage(gi.name));
+
+                    if (!isStationeryNoteItem)
+                    {
+                        // Clear stale stationery badge when switching to any non-notebook/torn-page item,
+                        // without disturbing genuine vanilla notes written by TLD itself.
+                        if (!string.IsNullOrEmpty(s_LastInjectedNotesText) &&
+                            string.Equals(notesLabel.text, s_LastInjectedNotesText, StringComparison.Ordinal))
+                        {
+                            notesLabel.text = string.Empty;
+                            notesLabel.gameObject.SetActive(false);
+                        }
+                        s_LastInjectedNotesText = string.Empty;
+                        return;
+                    }
+
+                    string badge = FormatInventoryInfoBadge(gi!);
                     if (!string.IsNullOrEmpty(badge))
                     {
                         notesLabel.text = badge;
                         notesLabel.gameObject.SetActive(true);
+                        s_LastInjectedNotesText = badge;
+                    }
+                    else
+                    {
+                        // Blank torn page: explicitly clear and hide m_ItemNotesLabel so previous badge never bleeds
+                        notesLabel.text = string.Empty;
+                        notesLabel.gameObject.SetActive(false);
+                        s_LastInjectedNotesText = string.Empty;
                     }
                 }
                 catch (Exception ex)

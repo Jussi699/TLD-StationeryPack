@@ -21,6 +21,12 @@ namespace StationeryPack.Core
         /// <summary>Vanilla stack of papers weight in kilograms.</summary>
         public const float DefaultPaperStackWeightKg = 0.05f;
 
+        /// <summary>Language-neutral index preview marker for sketch-only notebooks and torn pages.</summary>
+        public const string SketchOnlyPreviewToken = "[Sketch]";
+
+        /// <summary>Localized Russian display string for sketch-only previews.</summary>
+        public const string RussianSketchPreviewLabel = "[Рисунок]";
+
         private const int MaxStoredTornStubs = 24;
 
         public string DocumentId { get; set; } = Guid.NewGuid().ToString("N");
@@ -192,7 +198,36 @@ namespace StationeryPack.Core
                 }
             }
 
+            foreach (NotebookPageContent page in Pages)
+            {
+                if (page.Strokes.Count > 0)
+                {
+                    return SketchOnlyPreviewToken;
+                }
+            }
+
             return string.Empty;
+        }
+
+        /// <summary>
+        /// Translates canonical (or legacy saved) sketch-only preview markers into the active UI language
+        /// while returning user-written text previews trimmed as-is.
+        /// </summary>
+        public static string ResolveLocalizedPreviewText(string? preview, bool isRussian)
+        {
+            if (string.IsNullOrWhiteSpace(preview))
+            {
+                return string.Empty;
+            }
+
+            string trimmed = preview.Trim();
+            if (string.Equals(trimmed, SketchOnlyPreviewToken, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, RussianSketchPreviewLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                return isRussian ? RussianSketchPreviewLabel : SketchOnlyPreviewToken;
+            }
+
+            return trimmed;
         }
     }
 }
