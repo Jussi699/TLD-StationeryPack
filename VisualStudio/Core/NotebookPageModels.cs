@@ -54,13 +54,20 @@ namespace StationeryPack.Core
         /// </summary>
         public bool IsErased { get; set; }
 
+        /// <summary>
+        /// Sub-glyph horizontal pixel adjustment applied to an <see cref="IsErased"/> gap run so visible text
+        /// to the right stays locked at its exact pixel X coordinate (<c>0.0 px</c> sawtooth jitter) while typing.
+        /// </summary>
+        public float ExtraAdvancePx { get; set; }
+
         public NotebookTextRun Clone() => new()
         {
             Text = Text,
             Color = Color,
             Instrument = Instrument,
             IsStruckThrough = IsStruckThrough,
-            IsErased = IsErased
+            IsErased = IsErased,
+            ExtraAdvancePx = IsErased ? ExtraAdvancePx : 0f
         };
     }
 
@@ -129,12 +136,15 @@ namespace StationeryPack.Core
             InkColor color,
             WritingInstrumentKind instrument,
             bool struckThrough = false,
-            bool isErased = false)
+            bool isErased = false,
+            float extraAdvancePx = 0f)
         {
             if (string.IsNullOrEmpty(text))
             {
                 return;
             }
+
+            float safeExtra = isErased && float.IsFinite(extraAdvancePx) ? extraAdvancePx : 0f;
 
             if (TextRuns.Count > 0)
             {
@@ -145,6 +155,10 @@ namespace StationeryPack.Core
                     last.IsErased == isErased)
                 {
                     last.Text += text;
+                    if (isErased)
+                    {
+                        last.ExtraAdvancePx += safeExtra;
+                    }
                     return;
                 }
             }
@@ -155,8 +169,70 @@ namespace StationeryPack.Core
                 Color = color,
                 Instrument = instrument,
                 IsStruckThrough = struckThrough,
-                IsErased = isErased
+                IsErased = isErased,
+                ExtraAdvancePx = safeExtra
             });
+        }
+
+        /// <summary>
+        /// Returns <c>true</c> if any non-empty run on this page is marked <see cref="NotebookTextRun.IsErased"/>.
+        /// </summary>
+        public bool HasAnyErasedRuns()
+        {
+            for (int i = 0; i < TextRuns.Count; i++)
+            {
+                if (TextRuns[i].IsErased && !string.IsNullOrEmpty(TextRuns[i].Text))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Sums <see cref="NotebookTextRun.ExtraAdvancePx"/> across all <see cref="NotebookTextRun.IsErased"/>
+        /// runs that lie on the same logical line strictly before <paramref name="caretIndex"/>.
+        /// </summary>
+        public float GetCumulativeExtraAdvanceOnLineBefore(int caretIndex)
+        {
+            if (caretIndex <= 0 || TextRuns.Count == 0)
+            {
+                return 0f;
+            }
+
+            float lineExtra = 0f;
+            int globalIdx = 0;
+            for (int r = 0; r < TextRuns.Count; r++)
+            {
+                NotebookTextRun run = TextRuns[r];
+                string text = run.Text;
+                if (string.IsNullOrEmpty(text))
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < text.Length; i++)
+                {
+                    if (globalIdx >= caretIndex)
+                    {
+                        return lineExtra;
+                    }
+
+                    char ch = text[i];
+                    globalIdx++;
+
+                    if (ch == '\n')
+                    {
+                        lineExtra = 0f;
+                    }
+                    else if (run.IsErased && i == 0)
+                    {
+                        lineExtra += run.ExtraAdvancePx;
+                    }
+                }
+            }
+
+            return lineExtra;
         }
 
         /// <summary>
@@ -231,7 +307,7 @@ namespace StationeryPack.Core
             return TransformCharacterRange(
                 startIndex,
                 length,
-                canModify: static (_, _) => true,
+                canModify: static (_, ch) => ch is not '\n' and not '\r',
                 transform: static (_, color, inst, _) => ('\0', color, inst, true, keepOriginalChar: true),
                 out _);
         }
@@ -312,7 +388,14 @@ namespace StationeryPack.Core
 
                 if (run.IsErased)
                 {
-                    AppendMergedRun(rebuilt, run.Text, run.Color, run.Instrument, struckThrough: false, isErased: true);
+                    AppendMergedRun(
+                        rebuilt,
+                        run.Text,
+                        run.Color,
+                        run.Instrument,
+                        struckThrough: false,
+                        isErased: true,
+                        extraAdvancePx: run.ExtraAdvancePx);
                     globalIdx += run.Text.Length;
                     continue;
                 }
@@ -382,17 +465,129 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
+        /// Purges trailing <c>IsErased</c> placeholder runs (and any spaces left dangling after an erased segment)
+        /// when no visible non-whitespace character follows on the same line, while preserving user-typed spaces
+        /// after visible text. Returns <c>true</c> if any characters were removed.
+        /// </summary>
+        public bool TrimTrailingErasedPlaceholders()
+        {
+            if (TextRuns.Count == 0)
+            {
+                return false;
+            }
+
+            bool hasAnyErased = false;
+            for (int i = 0; i < TextRuns.Count; i++)
+            {
+                if (TextRuns[i].IsErased && !string.IsNullOrEmpty(TextRuns[i].Text))
+                {
+                    hasAnyErased = true;
+                    break;
+                }
+            }
+
+            if (!hasAnyErased)
+            {
+                return false;
+            }
+
+            var chars = new List<(char Ch, InkColor Color, WritingInstrumentKind Inst, bool Struck, bool Erased, float Extra)>(128);
+            foreach (NotebookTextRun run in TextRuns)
+            {
+                for (int i = 0; i < run.Text.Length; i++)
+                {
+                    float extra = run.IsErased && i == 0 ? run.ExtraAdvancePx : 0f;
+                    chars.Add((run.Text[i], run.Color, run.Instrument, run.IsStruckThrough, run.IsErased, extra));
+                }
+            }
+
+            var keep = new bool[chars.Count];
+            int lineEnd = chars.Count;
+            for (int i = chars.Count; i >= 0; i--)
+            {
+                bool atLineStart = i == 0 || chars[i - 1].Ch is '\n' or '\r';
+                if (!atLineStart)
+                {
+                    continue;
+                }
+
+                int lineStart = i;
+                int lastVisible = -1;
+                for (int k = lineEnd - 1; k >= lineStart; k--)
+                {
+                    if (!chars[k].Erased && !char.IsWhiteSpace(chars[k].Ch))
+                    {
+                        lastVisible = k;
+                        break;
+                    }
+                }
+
+                int firstTrailingErased = -1;
+                for (int k = lastVisible + 1; k < lineEnd; k++)
+                {
+                    if (k >= lineStart && chars[k].Erased)
+                    {
+                        firstTrailingErased = k;
+                        break;
+                    }
+                }
+
+                int keepUntilExclusive = firstTrailingErased >= 0 ? firstTrailingErased : lineEnd;
+                for (int k = lineStart; k < keepUntilExclusive; k++)
+                {
+                    keep[k] = true;
+                }
+
+                if (i > 0)
+                {
+                    keep[i - 1] = true; // Preserve the '\n' or '\r' delimiter itself
+                    lineEnd = i - 1;
+                }
+            }
+
+            int keptCount = 0;
+            for (int i = 0; i < keep.Length; i++)
+            {
+                if (keep[i])
+                {
+                    keptCount++;
+                }
+            }
+
+            if (keptCount == chars.Count)
+            {
+                return false;
+            }
+
+            var cleaned = new List<NotebookTextRun>(TextRuns.Count);
+            for (int i = 0; i < chars.Count; i++)
+            {
+                if (!keep[i])
+                {
+                    continue;
+                }
+
+                var c = chars[i];
+                AppendMergedRun(cleaned, c.Ch.ToString(), c.Color, c.Inst, c.Struck, c.Erased, c.Extra);
+            }
+
+            TextRuns = cleaned;
+            return true;
+        }
+
+        /// <summary>
         /// Strips trailing spaces and trailing erased placeholders right before <c>\n</c> or end-of-page
         /// while preserving all gaps that precede visible characters on the same line.
         /// </summary>
         private static List<NotebookTextRun> TrimTrailingBlanksBeforeLineBreaks(List<NotebookTextRun> runs)
         {
-            var chars = new List<(char Ch, InkColor Color, WritingInstrumentKind Inst, bool Struck, bool Erased)>(128);
+            var chars = new List<(char Ch, InkColor Color, WritingInstrumentKind Inst, bool Struck, bool Erased, float Extra)>(128);
             foreach (NotebookTextRun run in runs)
             {
                 for (int i = 0; i < run.Text.Length; i++)
                 {
-                    chars.Add((run.Text[i], run.Color, run.Instrument, run.IsStruckThrough, run.IsErased));
+                    float extra = run.IsErased && i == 0 ? run.ExtraAdvancePx : 0f;
+                    chars.Add((run.Text[i], run.Color, run.Instrument, run.IsStruckThrough, run.IsErased, extra));
                 }
             }
 
@@ -426,27 +621,7 @@ namespace StationeryPack.Core
                 }
 
                 var c = chars[i];
-                if (cleaned.Count > 0)
-                {
-                    NotebookTextRun prev = cleaned[^1];
-                    if (prev.Color == c.Color &&
-                        prev.Instrument == c.Inst &&
-                        prev.IsStruckThrough == c.Struck &&
-                        prev.IsErased == c.Erased)
-                    {
-                        prev.Text += c.Ch;
-                        continue;
-                    }
-                }
-
-                cleaned.Add(new NotebookTextRun
-                {
-                    Text = c.Ch.ToString(),
-                    Color = c.Color,
-                    Instrument = c.Inst,
-                    IsStruckThrough = c.Struck,
-                    IsErased = c.Erased
-                });
+                AppendMergedRun(cleaned, c.Ch.ToString(), c.Color, c.Inst, c.Struck, c.Erased, c.Extra);
             }
 
             return cleaned;
@@ -845,8 +1020,10 @@ namespace StationeryPack.Core
             InkColor color,
             WritingInstrumentKind instrument,
             bool struckThrough,
-            bool isErased = false)
+            bool isErased = false,
+            float extraAdvancePx = 0f)
         {
+            float safeExtra = isErased && float.IsFinite(extraAdvancePx) ? extraAdvancePx : 0f;
             if (runs.Count > 0)
             {
                 NotebookTextRun prev = runs[^1];
@@ -856,6 +1033,10 @@ namespace StationeryPack.Core
                     prev.IsErased == isErased)
                 {
                     prev.Text += text;
+                    if (isErased)
+                    {
+                        prev.ExtraAdvancePx += safeExtra;
+                    }
                     return;
                 }
             }
@@ -866,7 +1047,8 @@ namespace StationeryPack.Core
                 Color = color,
                 Instrument = instrument,
                 IsStruckThrough = struckThrough,
-                IsErased = isErased
+                IsErased = isErased,
+                ExtraAdvancePx = safeExtra
             });
         }
     }

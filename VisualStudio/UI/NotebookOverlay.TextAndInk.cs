@@ -25,6 +25,10 @@ namespace StationeryPack.UI
         private bool _lineMetricsMeasured;
         private string _cachedRichMarkup = string.Empty;
         private string _cachedInactiveMarkup = string.Empty;
+        private readonly List<NotebookRenderedChunk> _cachedActiveChunks = new();
+        private readonly List<NotebookRenderedChunk> _cachedInactiveChunks = new();
+        private bool _cachedActiveUsesChunks;
+        private bool _cachedInactiveUsesChunks;
         private string _inactiveMarkupPageId = string.Empty;
         private bool _markupDirty = true;
         private bool _inactiveMarkupDirty = true;
@@ -221,12 +225,17 @@ namespace StationeryPack.UI
 
             if (_markupDirty)
             {
-                _cachedRichMarkup = _textCursor.BuildRichTextMarkup(page, showCaret: false);
+                RebuildPageTextRenderCache(
+                    page,
+                    paperLayout.VisibleLineCount,
+                    out _cachedRichMarkup,
+                    _cachedActiveChunks,
+                    out _cachedActiveUsesChunks);
                 _markupDirty = false;
             }
 
             bool uploadNow = Event.current != null && Event.current.type == EventType.Repaint;
-            GUI.Label(textRect, _cachedRichMarkup, _richPageTextStyle);
+            DrawCachedPageText(textRect, paperLayout, _cachedRichMarkup, _cachedActiveChunks, _cachedActiveUsesChunks);
             DrawTextCaretOverlay(page, textRect, paperLayout);
             GUI.DrawTexture(pageRect, _canvasBuffer.GetTexture(uploadIfDirty: uploadNow));
 
@@ -294,7 +303,12 @@ namespace StationeryPack.UI
 
             if (_markupDirty)
             {
-                _cachedRichMarkup = _textCursor.BuildRichTextMarkup(activePage, showCaret: false);
+                RebuildPageTextRenderCache(
+                    activePage,
+                    activeLayout.VisibleLineCount,
+                    out _cachedRichMarkup,
+                    _cachedActiveChunks,
+                    out _cachedActiveUsesChunks);
                 _markupDirty = false;
             }
 
@@ -302,7 +316,13 @@ namespace StationeryPack.UI
             {
                 if (_inactiveMarkupDirty || _inactiveMarkupPageId != inactivePage.PageId)
                 {
-                    _cachedInactiveMarkup = _textCursor.BuildRichTextMarkup(inactivePage, showCaret: false);
+                    RuledPaperLayout inactiveLayout = rightIsActive ? leftLayout : rightLayout;
+                    RebuildPageTextRenderCache(
+                        inactivePage,
+                        inactiveLayout.VisibleLineCount,
+                        out _cachedInactiveMarkup,
+                        _cachedInactiveChunks,
+                        out _cachedInactiveUsesChunks);
                     _inactiveMarkupPageId = inactivePage.PageId;
                     _inactiveMarkupDirty = false;
                 }
@@ -310,24 +330,34 @@ namespace StationeryPack.UI
             else
             {
                 _cachedInactiveMarkup = string.Empty;
+                _cachedInactiveChunks.Clear();
+                _cachedInactiveUsesChunks = false;
                 _inactiveMarkupPageId = string.Empty;
                 _inactiveMarkupDirty = false;
             }
 
             bool uploadNow = Event.current != null && Event.current.type == EventType.Repaint;
-            GUI.Label(leftTextRect, rightIsActive ? _cachedInactiveMarkup : _cachedRichMarkup, _richPageTextStyle);
-            if (!rightIsActive)
+            if (rightIsActive)
             {
+                DrawCachedPageText(leftTextRect, leftLayout, _cachedInactiveMarkup, _cachedInactiveChunks, _cachedInactiveUsesChunks);
+            }
+            else
+            {
+                DrawCachedPageText(leftTextRect, leftLayout, _cachedRichMarkup, _cachedActiveChunks, _cachedActiveUsesChunks);
                 DrawTextCaretOverlay(leftPage, leftTextRect, leftLayout);
             }
             GUI.DrawTexture(leftPageRect, _canvasBuffer.GetTexture(uploadIfDirty: uploadNow));
 
             if (rightPage != null)
             {
-                GUI.Label(rightTextRect, rightIsActive ? _cachedRichMarkup : _cachedInactiveMarkup, _richPageTextStyle);
                 if (rightIsActive)
                 {
+                    DrawCachedPageText(rightTextRect, rightLayout, _cachedRichMarkup, _cachedActiveChunks, _cachedActiveUsesChunks);
                     DrawTextCaretOverlay(rightPage, rightTextRect, rightLayout);
+                }
+                else
+                {
+                    DrawCachedPageText(rightTextRect, rightLayout, _cachedInactiveMarkup, _cachedInactiveChunks, _cachedInactiveUsesChunks);
                 }
                 GUI.DrawTexture(rightPageRect, _rightCanvasBuffer.GetTexture(uploadIfDirty: uploadNow));
             }
@@ -850,24 +880,32 @@ namespace StationeryPack.UI
                 return;
             }
 
+            bool cleanedTrailingErased = page.TrimTrailingErasedPlaceholders();
             float maxLineWidth = Mathf.Max(20f, paperLayout.TextWidth - _cachedCaretReserveWidth);
-            string filtered = NotebookPageBounds.FilterInsertionToPageBounds(
-                page.GetLayoutText(),
-                _textCursor.CaretIndex,
+            int insertedCount = _textCursor.TryInsertBoundedAtCaret(
+                page,
                 text,
+                _activeInkColor,
+                instKind,
                 paperLayout.VisibleLineCount,
                 maxLineWidth,
                 MeasurePlainLineWidth,
+                out int visibleInsertedCount,
                 out TextInsertLimitReason limitReason);
 
-            if (!string.IsNullOrEmpty(filtered))
+            if (insertedCount > 0 || cleanedTrailingErased)
             {
-                _hasUncommittedClickPadding = false;
-                _textCursor.InsertAtCaret(page, filtered, _activeInkColor, instKind);
-                _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
-                RegisterTypedCharactersWear(writer, filtered.Length);
+                if (insertedCount > 0)
+                {
+                    _hasUncommittedClickPadding = false;
+                    if (visibleInsertedCount > 0)
+                    {
+                        RegisterTypedCharactersWear(writer, visibleInsertedCount);
+                    }
+                    ResetCaretBlinkVisible();
+                }
+
                 MarkActiveContentDirty();
-                ResetCaretBlinkVisible();
                 _markupDirty = true;
             }
 
@@ -879,7 +917,7 @@ namespace StationeryPack.UI
                         : "Достигнут низ страницы — перелистни на следующую.",
                     1.8f);
             }
-            else if (limitReason == TextInsertLimitReason.LineWidthReached && string.IsNullOrEmpty(filtered))
+            else if (limitReason == TextInsertLimitReason.LineWidthReached && insertedCount == 0)
             {
                 ShowStatus("Достигнут правый край строки (Enter — новая строка).", 1.5f);
             }
@@ -932,6 +970,54 @@ namespace StationeryPack.UI
             ResetCaretBlinkVisible();
         }
 
+        private void RebuildPageTextRenderCache(
+            NotebookPageContent page,
+            int maxVisibleLines,
+            out string fullMarkup,
+            List<NotebookRenderedChunk> chunks,
+            out bool useChunks)
+        {
+            if (page.HasAnyErasedRuns())
+            {
+                fullMarkup = string.Empty;
+                _textCursor.BuildSegmentedRenderChunks(page, maxVisibleLines, MeasurePlainLineWidth, chunks);
+                useChunks = true;
+            }
+            else
+            {
+                chunks.Clear();
+                fullMarkup = _textCursor.BuildRichTextMarkup(page, showCaret: false);
+                useChunks = false;
+            }
+        }
+
+        private void DrawCachedPageText(
+            Rect textRect,
+            in RuledPaperLayout paperLayout,
+            string fullMarkup,
+            List<NotebookRenderedChunk> chunks,
+            bool useChunks)
+        {
+            if (!useChunks)
+            {
+                GUI.Label(textRect, fullMarkup, _richPageTextStyle);
+                return;
+            }
+
+            float lineHeight = Mathf.Max(_cachedSingleLineHeight + 6f, paperLayout.LinePitch + 4f);
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                NotebookRenderedChunk chunk = chunks[i];
+                float drawX = Mathf.Round(textRect.x + chunk.LocalX);
+                float drawY = Mathf.Round(textRect.y + chunk.LineIndex * paperLayout.LinePitch);
+                float drawW = textRect.xMax - drawX;
+                if (drawW > 1f)
+                {
+                    GUI.Label(new Rect(drawX, drawY, drawW, lineHeight), chunk.RichMarkup, _richPageTextStyle);
+                }
+            }
+        }
+
         private void DrawTextCaretOverlay(NotebookPageContent page, Rect textRect, in RuledPaperLayout paperLayout)
         {
             if (_caretTex == null ||
@@ -943,7 +1029,7 @@ namespace StationeryPack.UI
             }
 
             (float localX, float localY) = NotebookPageBounds.ResolveCaretLocalPosition(
-                page.GetLayoutText(),
+                page,
                 _textCursor.CaretIndex,
                 paperLayout,
                 MeasurePlainLineWidth);
@@ -1053,6 +1139,7 @@ namespace StationeryPack.UI
                 if (removedText > 0)
                 {
                     _hasUncommittedClickPadding = false;
+                    _textCursor.ResetLineWidthAnchor();
                     _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
                     _markupDirty = true;
                 }

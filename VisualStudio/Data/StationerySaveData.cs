@@ -81,6 +81,10 @@ namespace StationeryPack.Data
         [JsonPropertyName("e")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool Erased { get; set; }
+
+        [JsonPropertyName("x")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public float ExtraAdvancePx { get; set; }
     }
 
     public sealed class StrokeDto
@@ -248,7 +252,10 @@ namespace StationeryPack.Data
                     Color = run.Color,
                     Instrument = run.Instrument,
                     Struck = run.IsStruckThrough,
-                    Erased = run.IsErased
+                    Erased = run.IsErased,
+                    ExtraAdvancePx = run.IsErased && MathF.Abs(run.ExtraAdvancePx) >= 0.05f
+                        ? MathF.Round(run.ExtraAdvancePx, 2)
+                        : 0f
                 });
             }
 
@@ -324,10 +331,15 @@ namespace StationeryPack.Data
                         ? r.Instrument
                         : WritingInstrumentKind.Pencil;
 
-                    page.AppendText(safeText, safeColor, safeInst, r.Struck, r.Erased);
+                    float safeExtra = r.Erased && float.IsFinite(r.ExtraAdvancePx)
+                        ? Math.Clamp(r.ExtraAdvancePx, -24f, 48f)
+                        : 0f;
+                    page.AppendText(safeText, safeColor, safeInst, r.Struck, r.Erased, safeExtra);
                     totalChars += safeText.Length;
                     runCount++;
                 }
+
+                page.TrimTrailingErasedPlaceholders();
             }
 
             if (dto.Strokes != null)

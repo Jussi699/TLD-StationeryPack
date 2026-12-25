@@ -215,7 +215,7 @@ namespace StationeryPack.Core
 
             // Fast check if the entire segment fits at once
             string fullCandidate = string.Concat(prefix, segment, suffix);
-            if (measureLineWidth(fullCandidate) <= maxLineWidth)
+            if (MeasurePrefixWidth(fullCandidate, measureLineWidth) <= maxLineWidth)
             {
                 return segment;
             }
@@ -231,7 +231,7 @@ namespace StationeryPack.Core
             {
                 accepted.Append(segment[i]);
                 string candidate = string.Concat(prefix, accepted.ToString(), suffix);
-                if (measureLineWidth(candidate) > maxLineWidth)
+                if (MeasurePrefixWidth(candidate, measureLineWidth) > maxLineWidth)
                 {
                     accepted.Length--;
                     break;
@@ -370,6 +370,26 @@ namespace StationeryPack.Core
 
         /// <summary>
         /// Resolves the local pixel coordinates <c>(LocalX, LocalY)</c> inside the page text area for
+        /// drawing a zero-shift overlay caret on <paramref name="page"/>, including any sub-glyph
+        /// <see cref="NotebookTextRun.ExtraAdvancePx"/> gap offsets preceding <paramref name="caretIndex"/>.
+        /// </summary>
+        public static (float LocalX, float LocalY) ResolveCaretLocalPosition(
+            NotebookPageContent page,
+            int caretIndex,
+            in RuledPaperLayout layout,
+            Func<string, float> measureLineWidth)
+        {
+            (float baseX, float baseY) = ResolveCaretLocalPosition(
+                page.GetLayoutText(),
+                caretIndex,
+                layout,
+                measureLineWidth);
+            float extra = page.GetCumulativeExtraAdvanceOnLineBefore(caretIndex);
+            return (MathF.Max(0f, baseX + extra), baseY);
+        }
+
+        /// <summary>
+        /// Resolves the local pixel coordinates <c>(LocalX, LocalY)</c> inside the page text area for
         /// drawing a zero-shift overlay caret at <paramref name="caretIndex"/> without injecting characters
         /// into the rendered text string.
         /// </summary>
@@ -458,6 +478,8 @@ namespace StationeryPack.Core
                         float lineWidth = MeasurePrefixWidth(lineText, measureLineWidth);
                         if (localCenterX + radiusX >= 0f && localCenterX - radiusX <= lineWidth)
                         {
+                            bool touchingRightClipEdge = layout.TextWidth > 10f &&
+                                                         localCenterX + radiusX >= layout.TextWidth - 6f;
                             float prevEdge = 0f;
                             for (int col = 0; col < lineText.Length; col++)
                             {
@@ -469,7 +491,8 @@ namespace StationeryPack.Core
                                     float glyphCenterX = (prevEdge + nextEdge) * 0.5f;
                                     float normDx = (glyphCenterX - localCenterX) / radiusX;
 
-                                    if (normDx * normDx + normDySq <= 1f)
+                                    if (normDx * normDx + normDySq <= 1f ||
+                                        (touchingRightClipEdge && glyphCenterX >= layout.TextWidth - 4f))
                                     {
                                         hits.Add(globalIdx);
                                     }
@@ -487,6 +510,13 @@ namespace StationeryPack.Core
 
             return hits;
         }
+
+        /// <summary>
+        /// Measures the horizontal advance of a line prefix, framing trailing spaces so trailing whitespace
+        /// advances match Unity IMGUI rendering.
+        /// </summary>
+        public static float MeasureLayoutPrefixWidth(string prefix, Func<string, float> measureLineWidth) =>
+            MeasurePrefixWidth(prefix, measureLineWidth);
 
         private static float MeasurePrefixWidth(string prefix, Func<string, float> measureLineWidth)
         {
