@@ -1347,6 +1347,14 @@ namespace StationeryPack.UI
             DestroyTex(ref _panelFrameTex);
             DestroyTex(ref _toolbarDividerTex);
             _panelBoxStyle = null;
+            _btnIconStyle = null;
+            _btnActiveIconStyle = null;
+            _btnDangerIconStyle = null;
+            _btnDangerConfirmIconStyle = null;
+            _btnInkBlackIconStyle = null;
+            _btnInkBlueIconStyle = null;
+            _btnInkRedIconStyle = null;
+            _btnInkGreenIconStyle = null;
             DestroyTex(ref _btnNormalHoverTex);
             DestroyTex(ref _btnActiveHoverTex);
             DestroyTex(ref _btnDangerHoverTex);

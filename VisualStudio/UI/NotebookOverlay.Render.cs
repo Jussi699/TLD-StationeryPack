@@ -36,6 +36,7 @@ namespace StationeryPack.UI
         private bool _hoveringAnyButtonThisFrame;
         private bool _isHandCursorActive;
 
+        private readonly GUIContent _measureGuiContent = new();
         private GUIStyle? _titleStyle;
         private GUIStyle? _statusStyle;
         private GUIStyle? _btnStyle;
@@ -156,7 +157,9 @@ namespace StationeryPack.UI
                 return Mathf.Max(minWidth, label.Length * 8.5f + 18f + iconExtra);
             }
 
-            Vector2 size = _btnStyle.CalcSize(new GUIContent(label));
+            _measureGuiContent.text = label;
+            Vector2 size = _btnStyle.CalcSize(_measureGuiContent);
+            _measureGuiContent.text = string.Empty;
             return Mathf.Max(minWidth, Mathf.Ceil(size.x) + 12f + iconExtra);
         }
 
@@ -913,7 +916,26 @@ namespace StationeryPack.UI
             DestroyTex(ref _handCursorTex);
             DisposeThemeTextures();
             DisposeCanvasPartial();
+            ClearCachedGuiStyles();
             _stylesValid = false;
+        }
+
+        private void ClearCachedGuiStyles()
+        {
+            _titleStyle = null;
+            _statusStyle = null;
+            _btnStyle = null;
+            _btnActiveStyle = null;
+            _btnDangerStyle = null;
+            _btnDangerConfirmStyle = null;
+            _btnInkBlackStyle = null;
+            _btnInkBlueStyle = null;
+            _btnInkRedStyle = null;
+            _btnInkGreenStyle = null;
+            _pageInfoStyle = null;
+            _pageNumberStyle = null;
+            _pageNumberActiveStyle = null;
+            _progressLabelStyle = null;
         }
 
         private static void DestroyTex(ref Texture2D? tex)

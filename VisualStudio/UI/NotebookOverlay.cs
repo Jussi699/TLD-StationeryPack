@@ -24,6 +24,10 @@ namespace StationeryPack.UI
     {
         private readonly StationerySaveManager _saveManager;
         private readonly List<InventoryToolItem> _inventoryTools = new();
+        private readonly List<InventoryToolItem> _usableWriters = new();
+        private readonly List<string> _usableWriterLabels = new();
+        private readonly List<InventoryToolItem> _usableErasers = new();
+        private readonly List<string> _usableEraserLabels = new();
 
         private bool _isOpen;
         private bool _isTornPageMode;
@@ -263,17 +267,13 @@ namespace StationeryPack.UI
             _nextInventoryScanTime = Time.realtimeSinceStartup + 0.5f;
             _inventoryTools.Clear();
             _inventoryTools.AddRange(NotebookInventoryBridge.CaptureInventoryTools(out _hasPaperStackInInv, out _hasSewingKitInInv));
+            RebuildCachedToolLists();
 
             // Keep current writing tool if still valid; otherwise pick the first usable writing instrument
-            bool hasCurrentWriter = _inventoryTools.Any(t =>
-                t.InstanceId == _selectedWritingToolInstanceId &&
-                t.IsUsable &&
-                GearNames.IsWritingInstrument(t.GearName));
-
-            if (!hasCurrentWriter)
+            InventoryToolItem currentWriter = FindUsableWriterById(_selectedWritingToolInstanceId);
+            if (string.IsNullOrEmpty(currentWriter.GearName))
             {
-                InventoryToolItem firstWriter = _inventoryTools.FirstOrDefault(static t =>
-                    t.IsUsable && GearNames.IsWritingInstrument(t.GearName));
+                InventoryToolItem firstWriter = _usableWriters.Count > 0 ? _usableWriters[0] : default;
                 _selectedWritingToolInstanceId = firstWriter.InstanceId;
                 if (GearNames.IsMulticolorPen(firstWriter.GearName))
                 {
@@ -287,14 +287,13 @@ namespace StationeryPack.UI
             }
             else
             {
-                InventoryToolItem writer = GetSelectedWritingTool();
-                if (GearNames.IsMulticolorPen(writer.GearName))
+                if (GearNames.IsMulticolorPen(currentWriter.GearName))
                 {
                     _activeInkColor = _multiPenInkColor;
                 }
                 else
                 {
-                    IReadOnlyList<InkColor> supported = WritingToolResolver.GetSupportedInkColors(writer.GearName);
+                    IReadOnlyList<InkColor> supported = WritingToolResolver.GetSupportedInkColors(currentWriter.GearName);
                     if (supported.Count > 0 && !supported.Contains(_activeInkColor))
                     {
                         _activeInkColor = supported[0];
@@ -302,12 +301,7 @@ namespace StationeryPack.UI
                 }
             }
 
-            bool hasCurrentEraser = _inventoryTools.Any(t =>
-                t.InstanceId == _selectedEraserInstanceId &&
-                t.IsUsable &&
-                GearNames.IsAnyEraserTool(t.GearName));
-
-            if (!hasCurrentEraser)
+            if (!IsEraserUsableById(_selectedEraserInstanceId))
             {
                 WritingWearProfile wearProfile = GetCurrentWritingWearProfile();
                 ErasePermission defErase = WritingToolResolver.ResolveErasePermission(
@@ -320,14 +314,95 @@ namespace StationeryPack.UI
             }
         }
 
+        private void RebuildCachedToolLists()
+        {
+            _usableWriters.Clear();
+            _usableWriterLabels.Clear();
+            _usableErasers.Clear();
+            _usableEraserLabels.Clear();
+
+            for (int i = 0; i < _inventoryTools.Count; i++)
+            {
+                InventoryToolItem item = _inventoryTools[i];
+                if (!item.IsUsable)
+                {
+                    continue;
+                }
+
+                if (GearNames.IsWritingInstrument(item.GearName))
+                {
+                    _usableWriters.Add(item);
+                    _usableWriterLabels.Add(BuildWriterButtonLabel(item));
+                }
+
+                if (GearNames.IsAnyEraserTool(item.GearName))
+                {
+                    _usableErasers.Add(item);
+                    _usableEraserLabels.Add(BuildEraserButtonLabel(item));
+                }
+            }
+        }
+
+        private InventoryToolItem FindUsableWriterById(int instanceId)
+        {
+            if (instanceId == 0)
+            {
+                return default;
+            }
+
+            for (int i = 0; i < _usableWriters.Count; i++)
+            {
+                if (_usableWriters[i].InstanceId == instanceId)
+                {
+                    return _usableWriters[i];
+                }
+            }
+
+            return default;
+        }
+
+        private bool IsEraserUsableById(int instanceId)
+        {
+            if (instanceId == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _usableErasers.Count; i++)
+            {
+                if (_usableErasers[i].InstanceId == instanceId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsToolUsableInInventory(int instanceId)
+        {
+            if (instanceId == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _inventoryTools.Count; i++)
+            {
+                InventoryToolItem item = _inventoryTools[i];
+                if (item.InstanceId == instanceId && item.IsUsable)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static WritingWearProfile GetCurrentWritingWearProfile() =>
             WritingWearProfile.FromSettings(Settings.Settings.Instance);
 
         private InventoryToolItem GetSelectedWritingTool() =>
-            _inventoryTools.FirstOrDefault(t =>
-                t.InstanceId == _selectedWritingToolInstanceId &&
-                t.IsUsable &&
-                GearNames.IsWritingInstrument(t.GearName));
+            FindUsableWriterById(_selectedWritingToolInstanceId);
 
         private ErasePermission GetCurrentErasePermission()
         {

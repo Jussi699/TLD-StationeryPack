@@ -225,9 +225,10 @@ namespace StationeryPack.UI
                 _markupDirty = false;
             }
 
+            bool uploadNow = Event.current != null && Event.current.type == EventType.Repaint;
             GUI.Label(textRect, _cachedRichMarkup, _richPageTextStyle);
             DrawTextCaretOverlay(page, textRect, paperLayout);
-            GUI.DrawTexture(pageRect, _canvasBuffer.Texture);
+            GUI.DrawTexture(pageRect, _canvasBuffer.GetTexture(uploadIfDirty: uploadNow));
 
             RenderToolOverlayCursor(pageRect);
         }
@@ -313,12 +314,13 @@ namespace StationeryPack.UI
                 _inactiveMarkupDirty = false;
             }
 
+            bool uploadNow = Event.current != null && Event.current.type == EventType.Repaint;
             GUI.Label(leftTextRect, rightIsActive ? _cachedInactiveMarkup : _cachedRichMarkup, _richPageTextStyle);
             if (!rightIsActive)
             {
                 DrawTextCaretOverlay(leftPage, leftTextRect, leftLayout);
             }
-            GUI.DrawTexture(leftPageRect, _canvasBuffer.Texture);
+            GUI.DrawTexture(leftPageRect, _canvasBuffer.GetTexture(uploadIfDirty: uploadNow));
 
             if (rightPage != null)
             {
@@ -327,7 +329,7 @@ namespace StationeryPack.UI
                 {
                     DrawTextCaretOverlay(rightPage, rightTextRect, rightLayout);
                 }
-                GUI.DrawTexture(rightPageRect, _rightCanvasBuffer.Texture);
+                GUI.DrawTexture(rightPageRect, _rightCanvasBuffer.GetTexture(uploadIfDirty: uploadNow));
             }
 
             // Render active stroke preview or eraser zone ring over whichever visible sheet is targeted
@@ -961,7 +963,10 @@ namespace StationeryPack.UI
 
             if (_measureLineStyle != null)
             {
-                return _measureLineStyle.CalcSize(new GUIContent(lineText)).x;
+                _measureGuiContent.text = lineText;
+                float width = _measureLineStyle.CalcSize(_measureGuiContent).x;
+                _measureGuiContent.text = string.Empty;
+                return width;
             }
 
             return lineText.Length * (_cachedFontSize * 0.6f);
@@ -993,8 +998,7 @@ namespace StationeryPack.UI
 
             if (perm.RequiresInventoryItem && perm.UsedToolInstanceId != 0)
             {
-                bool stillUsable = _inventoryTools.Any(t => t.InstanceId == perm.UsedToolInstanceId && t.IsUsable);
-                if (!stillUsable)
+                if (!IsToolUsableInInventory(perm.UsedToolInstanceId))
                 {
                     _dragEraserBroke = true;
                     ShowStatus("Ластик полностью стёрся!");
@@ -1116,9 +1120,7 @@ namespace StationeryPack.UI
             _appliedEraseWearInDrag = targetTotalWear;
             RefreshAvailableTools(force: true);
 
-            bool stillUsable = _inventoryTools.Any(t =>
-                t.InstanceId == _dragErasePermission.UsedToolInstanceId && t.IsUsable);
-            if (!stillUsable)
+            if (!IsToolUsableInInventory(_dragErasePermission.UsedToolInstanceId))
             {
                 _dragEraserBroke = true;
                 if (!finalFlush)
@@ -1195,8 +1197,12 @@ namespace StationeryPack.UI
 
             if (!_lineMetricsMeasured && _richPageTextStyle != null && _measureLineStyle != null)
             {
-                float h1 = _measureLineStyle.CalcSize(new GUIContent("Ау")).y;
-                float hSample = _measureLineStyle.CalcSize(new GUIContent(MultiLinePitchProbe)).y;
+                _measureGuiContent.text = "Ау";
+                float h1 = _measureLineStyle.CalcSize(_measureGuiContent).y;
+                _measureGuiContent.text = MultiLinePitchProbe;
+                float hSample = _measureLineStyle.CalcSize(_measureGuiContent).y;
+                _measureGuiContent.text = string.Empty;
+
                 _cachedLinePitch = RuledPaperLayout.ComputeExactLinePitch(
                     h1,
                     hSample,

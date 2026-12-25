@@ -175,7 +175,7 @@ namespace StationeryPack.UI
 
         private void RenderWritingToolRow(float startX, float startY, float availableWidth)
         {
-            var writers = _inventoryTools.Where(static t => t.IsUsable && GearNames.IsWritingInstrument(t.GearName)).ToList();
+            List<InventoryToolItem> writers = _usableWriters;
 
             if (writers.Count == 0)
             {
@@ -196,7 +196,7 @@ namespace StationeryPack.UI
             _rowItemWidthsBuffer.Clear();
             for (int i = 0; i < writers.Count; i++)
             {
-                string label = BuildWriterButtonLabel(writers[i]);
+                string label = i < _usableWriterLabels.Count ? _usableWriterLabels[i] : BuildWriterButtonLabel(writers[i]);
                 bool hasIcon = GetToolMiniIcon(writers[i].GearName) != null;
                 _rowItemWidthsBuffer.Add(MeasureButtonWidth(label, 96f, hasIcon));
             }
@@ -215,7 +215,7 @@ namespace StationeryPack.UI
             for (int i = 0; i < layout.VisibleCount; i++)
             {
                 InventoryToolItem tool = writers[i];
-                string label = BuildWriterButtonLabel(tool);
+                string label = i < _usableWriterLabels.Count ? _usableWriterLabels[i] : BuildWriterButtonLabel(tool);
                 float w = _rowItemWidthsBuffer[i];
                 Rect btnRect = new(x, startY, w, 28f);
 
@@ -351,7 +351,7 @@ namespace StationeryPack.UI
                 return;
             }
 
-            var erasers = _inventoryTools.Where(static t => t.IsUsable && GearNames.IsAnyEraserTool(t.GearName)).ToList();
+            List<InventoryToolItem> erasers = _usableErasers;
             if (erasers.Count == 0)
             {
                 GUI.Label(new Rect(startX, startY + 3f, availableWidth, 24f), "Нет ластика или карандаша с ластиком в инвентаре", _pageInfoStyle);
@@ -361,7 +361,7 @@ namespace StationeryPack.UI
             _rowItemWidthsBuffer.Clear();
             for (int i = 0; i < erasers.Count; i++)
             {
-                string label = BuildEraserButtonLabel(erasers[i]);
+                string label = i < _usableEraserLabels.Count ? _usableEraserLabels[i] : BuildEraserButtonLabel(erasers[i]);
                 bool hasIcon = GetToolMiniIcon(erasers[i].GearName) != null;
                 _rowItemWidthsBuffer.Add(MeasureButtonWidth(label, 120f, hasIcon));
             }
@@ -380,7 +380,7 @@ namespace StationeryPack.UI
             for (int i = 0; i < layout.VisibleCount; i++)
             {
                 InventoryToolItem er = erasers[i];
-                string label = BuildEraserButtonLabel(er);
+                string label = i < _usableEraserLabels.Count ? _usableEraserLabels[i] : BuildEraserButtonLabel(er);
                 float w = _rowItemWidthsBuffer[i];
                 bool active = er.InstanceId == _selectedEraserInstanceId;
                 if (DrawNotebookButton(new Rect(x, startY, w, 28f), label, active ? _btnActiveStyle : _btnStyle, GetToolMiniIcon(er.GearName)))

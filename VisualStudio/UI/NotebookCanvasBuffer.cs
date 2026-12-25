@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using StationeryPack.Core;
 
 namespace StationeryPack.UI
@@ -11,22 +12,39 @@ namespace StationeryPack.UI
     {
         public const int Width = 576;
         public const int Height = 720;
+        private const int PixelCount = Width * Height;
+        private const int ByteLength = PixelCount * 4;
 
-        private readonly Color32[] _pixels = new Color32[Width * Height];
+        private readonly Color32[] _pixels = new Color32[PixelCount];
         private Texture2D? _texture;
+        private bool _gpuDirty;
 
         public Texture2D Texture
         {
             get
             {
                 EnsureTexture();
+                FlushToGpuIfDirty();
                 return _texture!;
             }
         }
 
-        public void RebuildFromPage(NotebookPageContent? page)
+        /// <summary>
+        /// Returns the backing <see cref="Texture2D"/>, uploading pending CPU pixel edits at most once
+        /// per rendered frame when <paramref name="uploadIfDirty"/> is <c>true</c> (e.g. during <c>EventType.Repaint</c>).
+        /// </summary>
+        public Texture2D GetTexture(bool uploadIfDirty)
         {
             EnsureTexture();
+            if (uploadIfDirty)
+            {
+                FlushToGpuIfDirty();
+            }
+            return _texture!;
+        }
+
+        public void RebuildFromPage(NotebookPageContent? page)
+        {
             Array.Clear(_pixels, 0, _pixels.Length);
 
             if (page != null)
@@ -53,20 +71,18 @@ namespace StationeryPack.UI
                 }
             }
 
-            _texture!.SetPixels32(_pixels);
-            _texture.Apply(updateMipmaps: false);
+            _gpuDirty = true;
         }
 
         public void DrawSegmentIncremental(PagePoint from, PagePoint to, InkColor color, float thickness)
         {
-            EnsureTexture();
             RasterizeSegment(from, to, GetInkColor32(color), thickness);
-            _texture!.SetPixels32(_pixels);
-            _texture.Apply(updateMipmaps: false);
+            _gpuDirty = true;
         }
 
         public void Dispose()
         {
+            _gpuDirty = false;
             if (_texture != null)
             {
                 UnityEngine.Object.Destroy(_texture);
@@ -97,8 +113,34 @@ namespace StationeryPack.UI
                 wrapMode = TextureWrapMode.Clamp,
                 hideFlags = HideFlags.HideAndDontSave
             };
-            _texture.SetPixels32(_pixels);
-            _texture.Apply(updateMipmaps: false);
+            _gpuDirty = true;
+            FlushToGpuIfDirty();
+        }
+
+        /// <summary>
+        /// Uploads the managed <c>Color32[]</c> buffer directly into native RGBA32 texture memory via a
+        /// pinned pointer (<c>LoadRawTextureData(IntPtr, int)</c>), avoiding the 1.66 MB per-call
+        /// <c>Il2CppStructArray&lt;Color32&gt;</c> marshaling allocation of <c>SetPixels32</c>.
+        /// </summary>
+        private void FlushToGpuIfDirty()
+        {
+            if (!_gpuDirty || _texture == null)
+            {
+                return;
+            }
+
+            GCHandle handle = GCHandle.Alloc(_pixels, GCHandleType.Pinned);
+            try
+            {
+                _texture.LoadRawTextureData(handle.AddrOfPinnedObject(), ByteLength);
+            }
+            finally
+            {
+                handle.Free();
+            }
+
+            _texture.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+            _gpuDirty = false;
         }
 
         private void RasterizeScuffMark(PaperScuffMark scuff)
