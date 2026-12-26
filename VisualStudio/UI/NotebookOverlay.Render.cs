@@ -51,6 +51,13 @@ namespace StationeryPack.UI
         private GUIStyle? _pageNumberStyle;
         private GUIStyle? _pageNumberActiveStyle;
         private GUIStyle? _progressLabelStyle;
+        private GUIStyle? _ribbonBadgeStyle;
+        private int _cachedRibbonBadgeNumber = -1;
+        private string _cachedRibbonBadgeString = string.Empty;
+        private int _cachedRibbonHintPage = -2;
+        private bool _cachedRibbonHintActive;
+        private bool _cachedRibbonHintRu;
+        private string _cachedRibbonHintText = string.Empty;
         private bool _stylesValid;
 
         public void OnGUI()
@@ -122,6 +129,11 @@ namespace StationeryPack.UI
             if (IsActionInProgress)
             {
                 GUI.enabled = false;
+            }
+
+            if (!IsActionInProgress && !IsAnyDropdownOpen)
+            {
+                HandleBookmarkRibbonInput(bodyRect, IsTwoPageSpreadActive);
             }
 
             RenderTopToolbar(topBarRect);
@@ -198,6 +210,7 @@ namespace StationeryPack.UI
                 // Unchanged ruled paper sheet
                 GUI.DrawTexture(pageRect, _paperTex);
                 RenderPageCanvasAndTextPartial(pageRect);
+                RenderSheetTopBookmarkMarker(pageRect, isBookmarkedSheet: _activeNotebook.HasValidBookmark && _activeNotebook.BookmarkedPageIndex == _activeNotebook.CurrentPageIndex);
 
                 // Soft binding tuck shadow along the left edge where the sheet enters the sculpted spine
                 if (_creaseShadowRightTex != null)
@@ -278,9 +291,12 @@ namespace StationeryPack.UI
 
             // Subtle active-sheet highlight + corner page numbers using live post-click CurrentPageIndex
             int liveActiveIndex = _activeNotebook.CurrentPageIndex;
+            int bookmarkedIndex = _activeNotebook.HasValidBookmark ? _activeNotebook.BookmarkedPageIndex : -1;
+            RenderSheetTopBookmarkMarker(leftPageRect, isBookmarkedSheet: bookmarkedIndex == vis.LeftPageIndex);
             DrawSpreadPageFooter(leftPageRect, vis.LeftPageIndex + 1, isLeft: true, isActive: liveActiveIndex == vis.LeftPageIndex);
             if (rightPage != null)
             {
+                RenderSheetTopBookmarkMarker(rightPageRect, isBookmarkedSheet: bookmarkedIndex == vis.RightPageIndex);
                 DrawSpreadPageFooter(rightPageRect, vis.RightPageIndex + 1, isLeft: false, isActive: liveActiveIndex == vis.RightPageIndex);
             }
         }
@@ -596,6 +612,16 @@ namespace StationeryPack.UI
                 alignment = TextAnchor.MiddleCenter
             };
             _progressLabelStyle.normal.textColor = new Color(0.94f, 0.92f, 0.86f);
+
+            _ribbonBadgeStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.UpperCenter,
+                wordWrap = false,
+                padding = new RectOffset(0, 0, 0, 0)
+            };
+            _ribbonBadgeStyle.normal.textColor = new Color(0.98f, 0.88f, 0.62f, 0.98f);
 
             _btnStyle = MakeButtonStyle(_btnNormalTex!, _btnNormalHoverTex, new Color(0.89f, 0.91f, 0.93f));
             _btnActiveStyle = MakeButtonStyle(_btnActiveTex!, _btnActiveHoverTex, Color.white);
@@ -943,6 +969,7 @@ namespace StationeryPack.UI
             _pageNumberStyle = null;
             _pageNumberActiveStyle = null;
             _progressLabelStyle = null;
+            _ribbonBadgeStyle = null;
         }
 
         private static void DestroyTex(ref Texture2D? tex)

@@ -554,6 +554,14 @@ namespace StationeryPack.UI
                 return;
             }
 
+            // Ribbon Bookmark toggle / move on current page (Ctrl+B) works in any tool or read-only mode
+            if (!_isTornPageMode && ctrl && ev.keyCode == KeyCode.B)
+            {
+                HandleToggleOrMoveBookmarkOnCurrentPage();
+                ev.Use();
+                return;
+            }
+
             if (_activeTool != NotebookEditTool.WriteText &&
                 _activeTool != NotebookEditTool.StrikeThrough &&
                 _activeTool != NotebookEditTool.Erase)

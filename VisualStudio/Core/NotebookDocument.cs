@@ -32,6 +32,12 @@ namespace StationeryPack.Core
         public string DocumentId { get; set; } = Guid.NewGuid().ToString("N");
         public string Title { get; set; } = string.Empty;
         public int CurrentPageIndex { get; set; }
+
+        /// <summary>
+        /// Zero-based index of the bookmarked page, or <c>-1</c> when no bookmark is placed.
+        /// </summary>
+        public int BookmarkedPageIndex { get; set; } = -1;
+
         public List<NotebookPageContent> Pages { get; set; } = new();
 
         /// <summary>
@@ -43,6 +49,8 @@ namespace StationeryPack.Core
         public int PageCount => Pages.Count;
 
         public bool HasPages => Pages.Count > 0;
+
+        public bool HasValidBookmark => BookmarkedPageIndex >= 0 && BookmarkedPageIndex < Pages.Count;
 
         public NotebookPageContent? CurrentPage =>
             Pages.Count == 0
@@ -105,6 +113,53 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
+        /// Places the ribbon bookmark on <paramref name="pageIndex"/> if within <c>[0, PageCount)</c>.
+        /// </summary>
+        public bool SetBookmark(int pageIndex)
+        {
+            if (pageIndex < 0 || pageIndex >= Pages.Count)
+            {
+                return false;
+            }
+
+            BookmarkedPageIndex = pageIndex;
+            return true;
+        }
+
+        /// <summary>
+        /// Removes the ribbon bookmark from this notebook.
+        /// </summary>
+        public void ClearBookmark() => BookmarkedPageIndex = -1;
+
+        /// <summary>
+        /// Places or moves the ribbon bookmark onto <see cref="CurrentPageIndex"/>, or removes it if
+        /// <see cref="CurrentPageIndex"/> is already bookmarked.
+        /// </summary>
+        public bool ToggleOrMoveBookmarkToCurrentPage(out int activeOneBasedPage, out bool isNowBookmarked)
+        {
+            if (Pages.Count == 0)
+            {
+                activeOneBasedPage = 0;
+                isNowBookmarked = false;
+                return false;
+            }
+
+            int cur = Math.Clamp(CurrentPageIndex, 0, Pages.Count - 1);
+            activeOneBasedPage = cur + 1;
+
+            if (HasValidBookmark && BookmarkedPageIndex == cur)
+            {
+                BookmarkedPageIndex = -1;
+                isNowBookmarked = false;
+                return true;
+            }
+
+            BookmarkedPageIndex = cur;
+            isNowBookmarked = true;
+            return true;
+        }
+
+        /// <summary>
         /// Checks whether another paper stack can be sewn into the notebook without exceeding <see cref="MaxPageCount"/>.
         /// </summary>
         public bool CanAddPaperStack(out int pagesToAdd)
@@ -157,6 +212,19 @@ namespace StationeryPack.Core
 
             tornPage = Pages[idx];
             Pages.RemoveAt(idx);
+
+            if (BookmarkedPageIndex == idx)
+            {
+                BookmarkedPageIndex = -1;
+            }
+            else if (BookmarkedPageIndex > idx)
+            {
+                BookmarkedPageIndex--;
+            }
+            else if (BookmarkedPageIndex >= Pages.Count)
+            {
+                BookmarkedPageIndex = -1;
+            }
 
             if (TornSpineStubOffsets.Count >= MaxStoredTornStubs)
             {

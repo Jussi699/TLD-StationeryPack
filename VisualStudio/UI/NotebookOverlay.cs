@@ -520,6 +520,89 @@ namespace StationeryPack.UI
             }
         }
 
+        private void HandleBookmarkRibbonLeftClick()
+        {
+            if (_isTornPageMode || _activeNotebook is not { HasPages: true } || IsActionInProgress)
+            {
+                return;
+            }
+
+            CloseActiveDropdown();
+            TrimUncommittedClickPaddingPartial();
+            ResetCanvasDragPartial();
+            _tearConfirmDeadline = 0f;
+
+            if (!_activeNotebook.HasValidBookmark)
+            {
+                if (_activeNotebook.ToggleOrMoveBookmarkToCurrentPage(out int placedPage, out _))
+                {
+                    MarkActiveContentDirty();
+                    NotebookInventoryBridge.PlayGuiClick();
+                    ShowStatus(NotebookLocalization.BookmarkPlacedStatus(placedPage, _isRussianUi), 2.2f);
+                }
+                return;
+            }
+
+            int targetIdx = _activeNotebook.BookmarkedPageIndex;
+            if (targetIdx == _activeNotebook.CurrentPageIndex)
+            {
+                _activeNotebook.ClearBookmark();
+                MarkActiveContentDirty();
+                NotebookInventoryBridge.PlayGuiClick();
+                ShowStatus(NotebookLocalization.BookmarkRemovedStatus(_isRussianUi), 2.0f);
+                return;
+            }
+
+            bool wasAlreadyVisibleInSpread = false;
+            if (IsTwoPageSpreadActive)
+            {
+                SpreadVisiblePages visBefore = NotebookSpreadLayout.ResolveVisiblePages(
+                    _activeNotebook.PageCount,
+                    _activeNotebook.CurrentPageIndex,
+                    isTwoPageSpread: true);
+                wasAlreadyVisibleInSpread = targetIdx == visBefore.LeftPageIndex || targetIdx == visBefore.RightPageIndex;
+            }
+
+            if (_activeNotebook.GoToPage(targetIdx))
+            {
+                MarkActiveContentDirty();
+                if (wasAlreadyVisibleInSpread)
+                {
+                    OnSpreadFocusChangedPartial();
+                    NotebookInventoryBridge.PlayGuiClick();
+                }
+                else
+                {
+                    OnPageChangedPartial();
+                    NotebookInventoryBridge.PlayPaperTurnSound();
+                }
+
+                ShowStatus(NotebookLocalization.BookmarkJumpedStatus(targetIdx + 1, _isRussianUi), 2.2f);
+            }
+        }
+
+        private void HandleToggleOrMoveBookmarkOnCurrentPage()
+        {
+            if (_isTornPageMode || _activeNotebook is not { HasPages: true } || IsActionInProgress)
+            {
+                return;
+            }
+
+            CloseActiveDropdown();
+            _tearConfirmDeadline = 0f;
+
+            if (_activeNotebook.ToggleOrMoveBookmarkToCurrentPage(out int pageNum, out bool isNowBookmarked))
+            {
+                MarkActiveContentDirty();
+                NotebookInventoryBridge.PlayGuiClick();
+                ShowStatus(
+                    isNowBookmarked
+                        ? NotebookLocalization.BookmarkPlacedStatus(pageNum, _isRussianUi)
+                        : NotebookLocalization.BookmarkRemovedStatus(_isRussianUi),
+                    2.2f);
+            }
+        }
+
         private void HandleAddPaperStackClicked()
         {
             if (_isTornPageMode || _activeNotebook == null || IsActionInProgress || _pendingNativeSewStart)

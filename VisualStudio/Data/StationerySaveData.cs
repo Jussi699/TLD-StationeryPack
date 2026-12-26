@@ -149,6 +149,10 @@ namespace StationeryPack.Data
         [JsonPropertyName("cur")]
         public int CurrentPageIndex { get; set; }
 
+        [JsonPropertyName("bm")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? BookmarkedPageIndex { get; set; }
+
         [JsonPropertyName("stubs")]
         public List<float> TornSpineStubOffsets { get; set; } = new();
 
@@ -178,6 +182,7 @@ namespace StationeryPack.Data
                 DocumentId = doc.DocumentId,
                 Title = doc.Title,
                 CurrentPageIndex = doc.CurrentPageIndex,
+                BookmarkedPageIndex = doc.HasValidBookmark ? doc.BookmarkedPageIndex : null,
                 TornSpineStubOffsets = doc.TornSpineStubOffsets.Select(static s => MathF.Round(s, 3)).ToList(),
                 Pages = doc.Pages.Select(ToPageDto).ToList()
             };
@@ -228,6 +233,10 @@ namespace StationeryPack.Data
             doc.CurrentPageIndex = doc.Pages.Count == 0
                 ? 0
                 : Math.Clamp(dto.CurrentPageIndex, 0, doc.Pages.Count - 1);
+
+            doc.BookmarkedPageIndex = dto.BookmarkedPageIndex is int bm && bm >= 0 && bm < doc.Pages.Count
+                ? bm
+                : -1;
 
             return doc;
         }

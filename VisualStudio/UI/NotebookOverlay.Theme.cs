@@ -459,27 +459,177 @@ namespace StationeryPack.UI
             }
         }
 
-        private void RenderBookmarkRibbonTail(Rect bodyRect, bool isSpreadMode)
+        private Rect ComputeBookmarkRibbonRect(Rect bodyRect, bool isSpreadMode, out bool hasBookmark, out bool isOnBookmarkedPage)
         {
-            if (_isTornPageMode || _activeNotebook is not { HasPages: true } || _ribbonBookmarkTex == null)
+            hasBookmark = false;
+            isOnBookmarkedPage = false;
+
+            if (_isTornPageMode || _activeNotebook is not { HasPages: true })
             {
-                return;
+                return Rect.zero;
             }
 
-            // Place the burgundy ribbon bookmark in the clear center-right gap (or under center seam in spread mode)
-            float ribbonW = 20f;
-            float ribbonH = 29f;
+            hasBookmark = _activeNotebook.HasValidBookmark;
+            isOnBookmarkedPage = hasBookmark && _activeNotebook.BookmarkedPageIndex == _activeNotebook.CurrentPageIndex;
+
+            float ribbonW = 22f;
+            float ribbonH = !hasBookmark ? 22f : (isOnBookmarkedPage ? 36f : 31f);
             float ribbonX = isSpreadMode
                 ? Mathf.Round(bodyRect.x + (bodyRect.width - ribbonW) * 0.5f)
                 : Mathf.Round(bodyRect.x + bodyRect.width * 0.51f - ribbonW * 0.5f);
             float ribbonY = bodyRect.yMax - 14f;
 
-            if (_ribbonShadowTex != null)
+            return new Rect(ribbonX, ribbonY, ribbonW, ribbonH);
+        }
+
+        private void HandleBookmarkRibbonInput(Rect bodyRect, bool isSpreadMode)
+        {
+            Rect ribbonRect = ComputeBookmarkRibbonRect(bodyRect, isSpreadMode, out _, out _);
+            if (ribbonRect.width <= 0f)
             {
-                GUI.DrawTexture(new Rect(ribbonX + 2f, ribbonY + 1f, ribbonW + 4f, ribbonH), _ribbonShadowTex);
+                return;
             }
 
-            GUI.DrawTexture(new Rect(ribbonX, ribbonY, ribbonW, ribbonH), _ribbonBookmarkTex);
+            Rect hitRect = new(ribbonRect.x - 4f, ribbonRect.y - 3f, ribbonRect.width + 8f, ribbonRect.height + 6f);
+            Event? ev = Event.current;
+            if (ev != null && ev.type == EventType.MouseDown && hitRect.Contains(ev.mousePosition))
+            {
+                if (ev.button == 0)
+                {
+                    HandleBookmarkRibbonLeftClick();
+                    ev.Use();
+                }
+                else if (ev.button == 1)
+                {
+                    HandleToggleOrMoveBookmarkOnCurrentPage();
+                    ev.Use();
+                }
+            }
+        }
+
+        private void RenderSheetTopBookmarkMarker(Rect sheetRect, bool isBookmarkedSheet)
+        {
+            if (!isBookmarkedSheet || _ribbonBookmarkTex == null)
+            {
+                return;
+            }
+
+            Rect topTabRect = new(Mathf.Round(sheetRect.xMax - 36f), sheetRect.y, 14f, 20f);
+            if (_ribbonShadowTex != null)
+            {
+                GUI.DrawTexture(new Rect(topTabRect.x + 1f, topTabRect.y, topTabRect.width + 3f, topTabRect.height + 1f), _ribbonShadowTex);
+            }
+
+            GUI.DrawTexture(topTabRect, _ribbonBookmarkTex);
+            if (_selectionOutlineTex != null)
+            {
+                GUI.DrawTexture(new Rect(topTabRect.x + 2f, topTabRect.y + 3f, topTabRect.width - 4f, 2f), _selectionOutlineTex);
+            }
+        }
+
+        private void RenderBookmarkRibbonTail(Rect bodyRect, bool isSpreadMode)
+        {
+            if (_ribbonBookmarkTex == null || _activeNotebook is not { HasPages: true })
+            {
+                return;
+            }
+
+            Rect ribbonRect = ComputeBookmarkRibbonRect(bodyRect, isSpreadMode, out bool hasBookmark, out bool isOnBookmarkedPage);
+            if (ribbonRect.width <= 0f)
+            {
+                return;
+            }
+
+            Rect hitRect = new(ribbonRect.x - 4f, ribbonRect.y - 3f, ribbonRect.width + 8f, ribbonRect.height + 6f);
+            bool hovered = GUI.enabled && !IsAnyDropdownOpen && hitRect.Contains(GetMouseGuiPosition());
+            if (hovered)
+            {
+                _hoveringAnyButtonThisFrame = true;
+            }
+
+            if (_ribbonShadowTex != null)
+            {
+                GUI.DrawTexture(
+                    new Rect(ribbonRect.x + 2f, ribbonRect.y + 1f, ribbonRect.width + 4f, ribbonRect.height),
+                    _ribbonShadowTex);
+            }
+
+            Color prevCol = GUI.color;
+            if (!hasBookmark)
+            {
+                GUI.color = hovered
+                    ? new Color(0.96f, 0.90f, 0.90f, 0.95f)
+                    : new Color(0.76f, 0.70f, 0.70f, 0.72f);
+            }
+            else if (hovered)
+            {
+                GUI.color = Color.white;
+            }
+            else
+            {
+                GUI.color = isOnBookmarkedPage
+                    ? Color.white
+                    : new Color(0.93f, 0.91f, 0.91f, 0.98f);
+            }
+
+            GUI.DrawTexture(ribbonRect, _ribbonBookmarkTex);
+            GUI.color = prevCol;
+
+            if (hasBookmark)
+            {
+                if (isOnBookmarkedPage && _selectionOutlineTex != null)
+                {
+                    GUI.DrawTexture(new Rect(ribbonRect.x + 3f, ribbonRect.y + 2f, ribbonRect.width - 6f, 2f), _selectionOutlineTex);
+                }
+
+                int oneBasedBookmark = _activeNotebook.BookmarkedPageIndex + 1;
+                if (_cachedRibbonBadgeNumber != oneBasedBookmark)
+                {
+                    _cachedRibbonBadgeNumber = oneBasedBookmark;
+                    _cachedRibbonBadgeString = oneBasedBookmark.ToString();
+                }
+
+                if (_ribbonBadgeStyle != null)
+                {
+                    GUI.Label(
+                        new Rect(ribbonRect.x - 4f, ribbonRect.y + 5f, ribbonRect.width + 8f, 16f),
+                        _cachedRibbonBadgeString,
+                        _ribbonBadgeStyle);
+                }
+            }
+
+            if (hovered && _statusStyle != null)
+            {
+                int hintPage = hasBookmark ? _activeNotebook.BookmarkedPageIndex + 1 : 0;
+                if (_cachedRibbonHintPage != hintPage ||
+                    _cachedRibbonHintActive != isOnBookmarkedPage ||
+                    _cachedRibbonHintRu != _isRussianUi)
+                {
+                    _cachedRibbonHintPage = hintPage;
+                    _cachedRibbonHintActive = isOnBookmarkedPage;
+                    _cachedRibbonHintRu = _isRussianUi;
+                    _cachedRibbonHintText = NotebookLocalization.BookmarkRibbonHoverHint(
+                        hintPage,
+                        isOnBookmarkedPage,
+                        _isRussianUi);
+                }
+
+                _measureGuiContent.text = _cachedRibbonHintText;
+                float textW = _statusStyle.CalcSize(_measureGuiContent).x;
+                _measureGuiContent.text = string.Empty;
+
+                float pillW = Mathf.Clamp(Mathf.Ceil(textW) + 24f, 180f, bodyRect.width - 24f);
+                float pillH = 26f;
+                float pillX = Mathf.Clamp(
+                    Mathf.Round(ribbonRect.center.x - pillW * 0.5f),
+                    bodyRect.x + 12f,
+                    bodyRect.xMax - pillW - 12f);
+                float pillY = bodyRect.yMax - pillH - 18f;
+
+                Rect pillRect = new(pillX, pillY, pillW, pillH);
+                DrawDropdownFrame(pillRect);
+                GUI.Label(pillRect, _cachedRibbonHintText, _statusStyle);
+            }
         }
 
         private static Texture2D MakeLeatherGrainTileTexture(int w, int h)

@@ -257,5 +257,39 @@ namespace StationeryPack.Core
 
         public static string TearPageErrorStatus(bool ru) =>
             ru ? "Ошибка при вырывании страницы." : "Failed to tear out page.";
+
+        public static string BookmarkPlacedStatus(int oneBasedPage, bool ru) =>
+            ru
+                ? $"Закладка установлена на стр. {oneBasedPage}."
+                : $"Bookmark placed on page {oneBasedPage}.";
+
+        public static string BookmarkRemovedStatus(bool ru) =>
+            ru ? "Закладка убрана." : "Bookmark removed.";
+
+        public static string BookmarkJumpedStatus(int oneBasedPage, bool ru) =>
+            ru
+                ? $"Переход к закладке (стр. {oneBasedPage})."
+                : $"Jumped to bookmark (page {oneBasedPage}).";
+
+        public static string BookmarkRibbonHoverHint(int bookmarkedOneBasedPage, bool isOnBookmarkedPage, bool ru)
+        {
+            if (bookmarkedOneBasedPage <= 0)
+            {
+                return ru
+                    ? "Закладка: ЛКМ / Ctrl+B — заложить текущую страницу"
+                    : "Bookmark: LMB / Ctrl+B — bookmark current page";
+            }
+
+            if (isOnBookmarkedPage)
+            {
+                return ru
+                    ? $"Закладка на стр. {bookmarkedOneBasedPage} (ЛКМ / ПКМ / Ctrl+B — убрать)"
+                    : $"Bookmarked page {bookmarkedOneBasedPage} (LMB / RMB / Ctrl+B — remove)";
+            }
+
+            return ru
+                ? $"ЛКМ — к закладке (стр. {bookmarkedOneBasedPage})  |  ПКМ / Ctrl+B — переставить сюда"
+                : $"LMB — jump to bookmark (pg. {bookmarkedOneBasedPage})  |  RMB / Ctrl+B — move here";
+        }
     }
 }
