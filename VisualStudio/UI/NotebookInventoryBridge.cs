@@ -595,9 +595,13 @@ namespace StationeryPack.UI
 
         public static void PlayPaperTurnSound() => PlayUiSound("Play_MapPageFlip");
 
-        public static uint StartPaperTearLoop() => PlayUiSound("Play_HarvestingPaper");
+        public static uint StartPaperTearLoop()
+        {
+            uint id = PlayPlayerActionSound("Play_HarvestingPaper");
+            return id != 0 ? id : PlayPlayerActionSound("Play_PaperRustle");
+        }
 
-        public static uint StartSewingLoop() => PlayUiSound("Play_RepairingCloth");
+        public static uint StartSewingLoop() => PlayPlayerActionSound("Play_RepairingCloth");
 
         public static void StopAudioLoop(ref uint audioId, int fadeOutMs = 120)
         {
@@ -658,6 +662,30 @@ namespace StationeryPack.UI
             catch
             {
                 // Ignore missing Wwise event or inactive emitter
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// Posts 3D-attenuated action loops (such as <c>Play_HarvestingPaper</c> and <c>Play_RepairingCloth</c>)
+        /// directly onto <see cref="GameManager.GetPlayerObject"/> at the active <c>AkAudioListener</c> position,
+        /// rather than <see cref="InterfaceManager.GetSoundEmitter"/> at world origin <c>(0, 0, 0)</c> where 3D
+        /// distance attenuation would silence them.
+        /// </summary>
+        private static uint PlayPlayerActionSound(string eventName)
+        {
+            try
+            {
+                GameObject? playerEmitter = GameManager.GetPlayerObject() ?? InterfaceManager.GetSoundEmitter();
+                if (playerEmitter != null)
+                {
+                    return GameAudioManager.PlaySound(eventName, playerEmitter);
+                }
+            }
+            catch
+            {
+                // Ignore missing Wwise event or inactive player object
             }
 
             return 0;
