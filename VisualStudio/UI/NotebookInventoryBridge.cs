@@ -219,9 +219,10 @@ namespace StationeryPack.UI
 
         public static bool CanStartSewingPaperStack(NotebookDocument document, out string failureMessage)
         {
+            bool ru = Patches.InventoryNotebookPatches.IsRussianLanguage();
             if (!document.CanAddPaperStack(out _))
             {
-                failureMessage = "В блокноте уже максимум страниц (60).";
+                failureMessage = NotebookLocalization.MaxPagesReachedStatus(ru);
                 PlayGuiError();
                 return false;
             }
@@ -231,7 +232,7 @@ namespace StationeryPack.UI
                 Inventory? inv = GameManager.GetInventoryComponent();
                 if (inv?.m_Items == null)
                 {
-                    failureMessage = "Инвентарь недоступен.";
+                    failureMessage = NotebookLocalization.InventoryUnavailableStatus(ru);
                     PlayGuiError();
                     return false;
                 }
@@ -239,7 +240,7 @@ namespace StationeryPack.UI
                 FindSewingSupplies(inv, out GearItem? paperStack, out GearItem? sewingKit, out _);
                 if (paperStack == null || sewingKit == null)
                 {
-                    failureMessage = "Нужны Стопка бумаги и Набор для шитья.";
+                    failureMessage = NotebookLocalization.NeedPaperStackAndSewingKitStatus(ru);
                     PlayGuiError();
                     return false;
                 }
@@ -250,7 +251,7 @@ namespace StationeryPack.UI
             catch (Exception ex)
             {
                 MelonLogger.Warning($"[{BuildInfo.Name}] Failed to validate sewing supplies: {ex.Message}");
-                failureMessage = "Не удалось проверить инвентарь.";
+                failureMessage = NotebookLocalization.FailedToCheckInventoryStatus(ru);
                 PlayGuiError();
                 return false;
             }
@@ -258,9 +259,10 @@ namespace StationeryPack.UI
 
         public static bool TrySewExtraPaperStack(NotebookDocument document, out string statusMessage)
         {
+            bool ru = Patches.InventoryNotebookPatches.IsRussianLanguage();
             if (!document.CanAddPaperStack(out _))
             {
-                statusMessage = "В блокноте уже максимум страниц (60).";
+                statusMessage = NotebookLocalization.MaxPagesReachedStatus(ru);
                 PlayGuiError();
                 return false;
             }
@@ -270,14 +272,14 @@ namespace StationeryPack.UI
                 Inventory? inv = GameManager.GetInventoryComponent();
                 if (inv?.m_Items == null)
                 {
-                    statusMessage = "Инвентарь недоступен.";
+                    statusMessage = NotebookLocalization.InventoryUnavailableStatus(ru);
                     return false;
                 }
 
                 FindSewingSupplies(inv, out GearItem? paperStack, out GearItem? sewingKit, out GearItem? scissors);
                 if (paperStack == null || sewingKit == null)
                 {
-                    statusMessage = "Нужны Стопка бумаги и Набор для шитья.";
+                    statusMessage = NotebookLocalization.NeedPaperStackAndSewingKitStatus(ru);
                     PlayGuiError();
                     return false;
                 }
@@ -285,14 +287,14 @@ namespace StationeryPack.UI
                 // Consume 1 unit of paper BEFORE mutating the document so a failure can never grant free pages
                 if (!ConsumeOneStackableUnitSafe(inv, paperStack))
                 {
-                    statusMessage = "Не удалось использовать стопку бумаги.";
+                    statusMessage = NotebookLocalization.FailedToConsumePaperStackStatus(ru);
                     PlayGuiError();
                     return false;
                 }
 
                 if (!document.TryAddPaperStack(out int addedPages))
                 {
-                    statusMessage = "Достигнут предел 60 страниц.";
+                    statusMessage = NotebookLocalization.PageLimit60ReachedStatus(ru);
                     return false;
                 }
 
@@ -314,15 +316,13 @@ namespace StationeryPack.UI
                 }
 
                 PlayUiSound("Play_SndInvPaper");
-                statusMessage = usedScissors
-                    ? $"Подшито +{addedPages} стр. с ножницами (всего {document.PageCount} / {NotebookDocument.MaxPageCount})."
-                    : $"Подшито +{addedPages} стр. (всего {document.PageCount} / {NotebookDocument.MaxPageCount}).";
+                statusMessage = NotebookLocalization.PagesSewnSuccessStatus(addedPages, document.PageCount, usedScissors, ru);
                 return true;
             }
             catch (Exception ex)
             {
                 MelonLogger.Error($"[{BuildInfo.Name}] Failed to sew paper stack: {ex.Message}");
-                statusMessage = "Ошибка при подшивке страниц.";
+                statusMessage = NotebookLocalization.SewPagesErrorStatus(ru);
                 return false;
             }
         }
@@ -478,12 +478,13 @@ namespace StationeryPack.UI
             StationerySaveManager saveManager,
             out string statusMessage)
         {
+            bool ru = Patches.InventoryNotebookPatches.IsRussianLanguage();
             try
             {
                 PlayerManager? pm = GameManager.GetPlayerManagerComponent();
                 if (pm == null)
                 {
-                    statusMessage = "Игрок недоступен.";
+                    statusMessage = NotebookLocalization.PlayerUnavailableStatus(ru);
                     return false;
                 }
 
@@ -491,7 +492,7 @@ namespace StationeryPack.UI
 
                 if (spawned == null)
                 {
-                    statusMessage = "Не удалось добавить вырванный лист в инвентарь.";
+                    statusMessage = NotebookLocalization.FailedToAddTornPageStatus(ru);
                     PlayGuiError();
                     return false;
                 }
@@ -499,13 +500,13 @@ namespace StationeryPack.UI
                 string tornGuid = GetOrAssignPersistentItemGuid(spawned);
                 saveManager.BindTornPageInstance(tornGuid, spawned.m_InstanceID, detachedPage);
                 PlayUiSound("Play_SndInvPaper");
-                statusMessage = "Страница вырвана и убрана в инвентарь.";
+                statusMessage = NotebookLocalization.PageTornSuccessStatus(ru);
                 return true;
             }
             catch (Exception ex)
             {
                 MelonLogger.Error($"[{BuildInfo.Name}] Failed to instantiate torn page: {ex.Message}");
-                statusMessage = "Ошибка при вырывании страницы.";
+                statusMessage = NotebookLocalization.TearPageErrorStatus(ru);
                 return false;
             }
         }
@@ -585,20 +586,8 @@ namespace StationeryPack.UI
             return args;
         }
 
-        public static string GetFriendlyToolLabel(string gearName)
-        {
-            string n = GearNames.Normalize(gearName);
-            if (GearNames.EqualsGear(n, GearNames.PenBlue)) return "Синяя ручка";
-            if (GearNames.EqualsGear(n, GearNames.PenRed)) return "Красная ручка";
-            if (GearNames.EqualsGear(n, GearNames.PenBlack)) return "Чёрная ручка";
-            if (GearNames.EqualsGear(n, GearNames.PenGreen)) return "Зелёная ручка";
-            if (GearNames.EqualsGear(n, GearNames.PenMulti)) return "4-цветная";
-            if (GearNames.EqualsGear(n, GearNames.PencilEraser)) return "Карандаш+ластик";
-            if (GearNames.EqualsGear(n, GearNames.Pencil)) return "Карандаш";
-            if (GearNames.EqualsGear(n, GearNames.EraserDual)) return "Ластик";
-            if (GearNames.EqualsGear(n, GearNames.EraserSand)) return "Песчаный ластик";
-            return n;
-        }
+        public static string GetFriendlyToolLabel(string gearName, bool isRussian = true) =>
+            NotebookLocalization.FriendlyToolLabel(gearName, isRussian);
 
         public static void PlayNotebookOpenSound() => PlayUiSound("Play_GUIJournalOpen");
 

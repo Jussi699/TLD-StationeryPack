@@ -30,6 +30,7 @@ namespace StationeryPack.UI
         private readonly List<string> _usableEraserLabels = new();
 
         private bool _isOpen;
+        private bool _isRussianUi = true;
         private bool _isTornPageMode;
         private bool _isTwoPageSpread;
         private const string TwoPageSpreadPrefKey = "StationeryPack_TwoPageSpread";
@@ -265,6 +266,7 @@ namespace StationeryPack.UI
             }
 
             _nextInventoryScanTime = Time.realtimeSinceStartup + 0.5f;
+            _isRussianUi = Patches.InventoryNotebookPatches.IsRussianLanguage();
             _inventoryTools.Clear();
             _inventoryTools.AddRange(NotebookInventoryBridge.CaptureInventoryTools(out _hasPaperStackInInv, out _hasSewingKitInInv));
             RebuildCachedToolLists();
@@ -332,13 +334,13 @@ namespace StationeryPack.UI
                 if (GearNames.IsWritingInstrument(item.GearName))
                 {
                     _usableWriters.Add(item);
-                    _usableWriterLabels.Add(BuildWriterButtonLabel(item));
+                    _usableWriterLabels.Add(BuildWriterButtonLabel(item, _isRussianUi));
                 }
 
                 if (GearNames.IsAnyEraserTool(item.GearName))
                 {
                     _usableErasers.Add(item);
-                    _usableEraserLabels.Add(BuildEraserButtonLabel(item));
+                    _usableEraserLabels.Add(BuildEraserButtonLabel(item, _isRussianUi));
                 }
             }
         }
@@ -466,7 +468,7 @@ namespace StationeryPack.UI
             SaveSpreadPreference(_isTwoPageSpread);
             OnPageChangedPartial();
             NotebookInventoryBridge.PlayPaperTurnSound();
-            ShowStatus(_isTwoPageSpread ? "Режим: 2 страницы (разворот)" : "Режим: 1 страница", 2.0f);
+            ShowStatus(NotebookLocalization.SpreadModeStatus(_isTwoPageSpread, _isRussianUi), 2.0f);
         }
 
         private bool FocusVisibleSpreadPage(int targetPageIndex)
@@ -587,9 +589,8 @@ namespace StationeryPack.UI
                     ? ScissorsLogic.ComputeAcceleratedMinutes(20, Settings.Settings.Instance.scissorsSpeedBonusPercent, 5)
                     : 20;
                 float realSeconds = hasScissors ? ScissorsSewDurationSeconds : DefaultSewDurationSeconds;
-                string label = Patches.InventoryNotebookPatches.IsRussianLanguage()
-                    ? "Подшивка страниц..."
-                    : "Sewing pages...";
+                bool ru = Patches.InventoryNotebookPatches.IsRussianLanguage();
+                string label = NotebookLocalization.SewingPagesModalTitle(ru);
 
                 // Close notebook and inventory so TimeOfDay is unpaused and progress bar runs cleanly
                 CloseInternal(playCloseSound: false, applyCloseCooldown: false);
@@ -608,7 +609,7 @@ namespace StationeryPack.UI
                             if (CanSafelyReopenAfterWorldAction())
                             {
                                 OpenNotebook(notebookInstanceId, notebookGuid);
-                                ShowStatus("Подшивка страниц отменена.", 2.5f);
+                                ShowStatus(NotebookLocalization.SewingCancelledStatus(_isRussianUi), 2.5f);
                             }
                             return;
                         }
@@ -689,7 +690,7 @@ namespace StationeryPack.UI
             _isSewingPages = false;
             NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
             NotebookInventoryBridge.PlayGuiClick();
-            ShowStatus("Подшивка страниц отменена.", 2.2f);
+            ShowStatus(NotebookLocalization.SewingCancelledStatus(_isRussianUi), 2.2f);
         }
 
         private void UpdateSewPagesProgress()
@@ -734,9 +735,10 @@ namespace StationeryPack.UI
                 _tearConfirmDeadline = Time.realtimeSinceStartup + 3.5f;
                 NotebookInventoryBridge.PlayGuiClick();
                 ShowStatus(
-                    IsTwoPageSpreadActive
-                        ? $"Нажми «Точно вырвать?» ещё раз, чтобы вырвать стр. {_activeNotebook.CurrentPageIndex + 1}."
-                        : "Нажми «Точно вырвать?» ещё раз для подтверждения.");
+                    NotebookLocalization.ConfirmTearStatus(
+                        IsTwoPageSpreadActive,
+                        _activeNotebook.CurrentPageIndex + 1,
+                        _isRussianUi));
                 return;
             }
 
@@ -764,7 +766,7 @@ namespace StationeryPack.UI
             _isTearingPage = false;
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             NotebookInventoryBridge.PlayGuiClick();
-            ShowStatus("Вырывание страницы отменено.", 2.2f);
+            ShowStatus(NotebookLocalization.TearingCancelledStatus(_isRussianUi), 2.2f);
         }
 
         private void UpdateTearPageProgress()

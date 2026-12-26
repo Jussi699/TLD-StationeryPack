@@ -1,0 +1,261 @@
+namespace StationeryPack.Core
+{
+    /// <summary>
+    /// Centralized bilingual (Russian / English) UI strings and formatting helpers for the
+    /// Notebook and Torn Page overlay, toolbar buttons, and inventory actions.
+    /// </summary>
+    public static class NotebookLocalization
+    {
+        public static string HeaderTitle(bool isTornPageMode, bool ru) =>
+            isTornPageMode
+                ? (ru ? "ВЫРВАННЫЙ ЛИСТ ИЗ БЛОКНОТА" : "TORN NOTEBOOK PAGE")
+                : (ru ? "ПОХОДНЫЙ КОЖАНЫЙ БЛОКНОТ" : "SURVIVAL LEATHER NOTEBOOK");
+
+        public static string ModeText(bool ru) => ru ? "Текст" : "Text";
+
+        public static string ModeDraw(bool ru) => ru ? "Рисунок" : "Draw";
+
+        public static string ModeStrike(bool ru) => ru ? "Зачеркнуть" : "Strike";
+
+        public static string ModeErase(bool ru) => ru ? "Ластик" : "Eraser";
+
+        public static string OverflowFullLabel(bool ru) => ru ? "Остальное... ▾" : "More... ▾";
+
+        public static string FriendlyToolLabel(string gearName, bool ru)
+        {
+            string n = GearNames.Normalize(gearName);
+            if (GearNames.EqualsGear(n, GearNames.PenBlue)) return ru ? "Синяя ручка" : "Blue Pen";
+            if (GearNames.EqualsGear(n, GearNames.PenRed)) return ru ? "Красная ручка" : "Red Pen";
+            if (GearNames.EqualsGear(n, GearNames.PenBlack)) return ru ? "Чёрная ручка" : "Black Pen";
+            if (GearNames.EqualsGear(n, GearNames.PenGreen)) return ru ? "Зелёная ручка" : "Green Pen";
+            if (GearNames.EqualsGear(n, GearNames.PenMulti)) return ru ? "4-цветная" : "4-Color";
+            if (GearNames.EqualsGear(n, GearNames.PencilEraser)) return ru ? "Карандаш+ластик" : "Pencil+Eraser";
+            if (GearNames.EqualsGear(n, GearNames.Pencil)) return ru ? "Карандаш" : "Pencil";
+            if (GearNames.EqualsGear(n, GearNames.EraserDual)) return ru ? "Ластик" : "Eraser";
+            if (GearNames.EqualsGear(n, GearNames.EraserSand)) return ru ? "Песчаный ластик" : "Sand Eraser";
+            return n;
+        }
+
+        public static string FormatWriterButtonLabel(string gearName, int conditionPercent, bool ru)
+        {
+            if (GearNames.IsMulticolorPen(gearName))
+            {
+                return ru ? $"4-цветная ({conditionPercent}%) ▾" : $"4-Color ({conditionPercent}%) ▾";
+            }
+
+            return $"{FriendlyToolLabel(gearName, ru)} ({conditionPercent}%)";
+        }
+
+        public static string FormatEraserButtonLabel(string gearName, int conditionPercent, bool ru)
+        {
+            string suffix = GearNames.IsAbrasiveSandEraser(gearName)
+                ? (ru ? " [ручка]" : " [ink]")
+                : string.Empty;
+            return $"{FriendlyToolLabel(gearName, ru)}{suffix} ({conditionPercent}%)";
+        }
+
+        public static string FullInkLabel(InkColor col, bool ru) => col switch
+        {
+            InkColor.Graphite => ru ? "Графит" : "Graphite",
+            InkColor.Black => ru ? "Чёрный" : "Black",
+            InkColor.Blue => ru ? "Синий" : "Blue",
+            InkColor.Red => ru ? "Красный" : "Red",
+            InkColor.Green => ru ? "Зелёный" : "Green",
+            _ => col.ToString()
+        };
+
+        public static string ShortInkLabel(InkColor col, bool ru) => col switch
+        {
+            InkColor.Graphite => ru ? "Графит" : "Graph.",
+            InkColor.Black => ru ? "Чёрн." : "Blk",
+            InkColor.Blue => ru ? "Син." : "Blue",
+            InkColor.Red => ru ? "Красн." : "Red",
+            InkColor.Green => ru ? "Зел." : "Grn",
+            _ => col.ToString()
+        };
+
+        public static string NoWriterReadOnlyHint(bool ru) =>
+            ru
+                ? "В инвентаре нет ручки или карандаша (режим чтения)"
+                : "No pen or pencil in inventory (read-only mode)";
+
+        public static string SimplifiedEraserHint(bool allowPen, bool ru) =>
+            allowPen
+                ? (ru
+                    ? "Упрощённый режим: ластик стирает карандаш и ручку без предмета (колёсико — размер)"
+                    : "Simplified mode: erases pencil & pen without an item (scroll wheel — size)")
+                : (ru
+                    ? "Упрощённый режим: ластик стирает карандаш без предмета (колёсико — размер)"
+                    : "Simplified mode: erases pencil without an item (scroll wheel — size)");
+
+        public static string NoEraserHint(bool ru) =>
+            ru
+                ? "Нет ластика или карандаша с ластиком в инвентаре"
+                : "No eraser or pencil with eraser in inventory";
+
+        public static string CloseEscButton(bool ru) => ru ? "Закрыть [Esc]" : "Close [Esc]";
+
+        public static string PrevPageButton(bool ru) => ru ? "◀ Пред." : "◀ Prev";
+
+        public static string NextPageButton(bool ru) => ru ? "След. ▶" : "Next ▶";
+
+        public static string ViewModeButton(bool isSpread, bool ru) =>
+            isSpread
+                ? (ru ? "2 стр." : "2 pgs")
+                : (ru ? "1 стр." : "1 pg");
+
+        public static string TearPageButton(bool confirming, bool ru) =>
+            confirming
+                ? (ru ? "Точно вырвать?" : "Confirm tear?")
+                : (ru ? "Вырвать лист" : "Tear Page");
+
+        public static string SewPagesButton(bool atMax, bool compact, int pagesToAdd, bool ru)
+        {
+            if (atMax)
+            {
+                return ru ? "Макс. 60 стр." : "Max 60 pgs";
+            }
+
+            int safeAdd = Math.Max(1, pagesToAdd);
+            if (compact)
+            {
+                return ru ? $"+{safeAdd} стр." : $"+{safeAdd} pgs";
+            }
+
+            return ru ? $"+{safeAdd} стр. (Шитьё)" : $"+{safeAdd} pgs (Sew)";
+        }
+
+        public static string TornPageFooterHint(bool ru) =>
+            ru
+                ? "Отдельный лист (можно дописать, выложить или сжечь)"
+                : "Loose page (can be edited, placed, or used as tinder)";
+
+        public static string EmptyNotebookCoverMessage(bool ru) =>
+            ru
+                ? "Все листы вырваны — осталась кожаная обложка.\nПодшей новую стопку бумаги кнопкой снизу!"
+                : "All pages torn out — only the leather cover remains.\nSew in a new stack of paper using the button below!";
+
+        public static string TearingPageModalTitle(bool ru) =>
+            ru ? "Вырывание страницы..." : "Tearing page...";
+
+        public static string SewingPagesModalTitle(bool ru) =>
+            ru ? "Подшивка страниц..." : "Sewing pages...";
+
+        public static string PressEscToCancel(bool ru) =>
+            ru ? "Нажми [Esc] для отмены" : "Press [Esc] to cancel";
+
+        public static string SpreadModeStatus(bool isTwoPage, bool ru) =>
+            isTwoPage
+                ? (ru ? "Режим: 2 страницы (разворот)" : "View: 2-page spread")
+                : (ru ? "Режим: 1 страница" : "View: single page");
+
+        public static string SewingCancelledStatus(bool ru) =>
+            ru ? "Подшивка страниц отменена." : "Sewing pages cancelled.";
+
+        public static string TearingCancelledStatus(bool ru) =>
+            ru ? "Вырывание страницы отменено." : "Tearing page cancelled.";
+
+        public static string ConfirmTearStatus(bool isSpread, int oneBasedPage, bool ru) =>
+            isSpread
+                ? (ru
+                    ? $"Нажми «Точно вырвать?» ещё раз, чтобы вырвать стр. {oneBasedPage}."
+                    : $"Click \"Confirm tear?\" again to tear out page {oneBasedPage}.")
+                : (ru
+                    ? "Нажми «Точно вырвать?» ещё раз для подтверждения."
+                    : "Click \"Confirm tear?\" again to confirm.");
+
+        public static string PageCopiedToClipboard(bool ru) =>
+            ru ? "Текст страницы скопирован в буфер обмена." : "Page text copied to clipboard.";
+
+        public static string NeedWriterForStrikeThrough(bool ru) =>
+            ru
+                ? "Нужна ручка или карандаш в инвентаре для зачёркивания."
+                : "You need a pen or pencil in your inventory to cross out text.";
+
+        public static string LineAboveFull(bool ru) =>
+            ru
+                ? "Строка выше заполнена до правого края."
+                : "The line above is already full to the right margin.";
+
+        public static string PenInkRequiresSandEraser(bool ru) =>
+            ru
+                ? "Чернила ручки нельзя стереть обычным ластиком! Используй «Зачеркнуть», песчаный ластик или вырви лист."
+                : "Pen ink cannot be erased with a regular eraser! Use Strike, a sand eraser, or tear out the page.";
+
+        public static string NoEraserInInventoryStatus(bool ru) =>
+            ru
+                ? "В инвентаре нет ластика или карандаша с ластиком."
+                : "No eraser or pencil with eraser in inventory.";
+
+        public static string NoEraserShortStatus(bool ru) =>
+            ru ? "Нет ластика в инвентаре!" : "No eraser in inventory!";
+
+        public static string EraserWornOutStatus(bool ru) =>
+            ru ? "Ластик полностью стёрся!" : "Eraser has completely worn out!";
+
+        public static string BrushThicknessStatus(float thickness, bool ru) =>
+            ru ? $"Толщина линии/ластика: {thickness:0.0}" : $"Brush / eraser size: {thickness:0.0}";
+
+        public static string NoWriterShortStatus(bool ru) =>
+            ru ? "В инвентаре нет ручки или карандаша." : "No pen or pencil in inventory.";
+
+        public static string NeedWriterToTypeStatus(bool ru) =>
+            ru
+                ? "Возьми в инвентарь ручку или карандаш, чтобы писать в блокноте."
+                : "Carry a pen or pencil in your inventory to write in the notebook.";
+
+        public static string PageBottomReachedStatus(bool isTornPage, bool ru) =>
+            isTornPage
+                ? (ru ? "Достигнут низ листа." : "Reached the bottom of the sheet.")
+                : (ru
+                    ? "Достигнут низ страницы — перелистни на следующую."
+                    : "Reached the bottom of the page — turn to the next page.");
+
+        public static string LineRightMarginReachedStatus(bool ru) =>
+            ru
+                ? "Достигнут правый край строки (Enter — новая строка)."
+                : "Reached the right margin (press Enter for a new line).";
+
+        public static string MaxPagesReachedStatus(bool ru) =>
+            ru ? "В блокноте уже максимум страниц (60)." : "Notebook already has the maximum number of pages (60).";
+
+        public static string InventoryUnavailableStatus(bool ru) =>
+            ru ? "Инвентарь недоступен." : "Inventory is unavailable.";
+
+        public static string NeedPaperStackAndSewingKitStatus(bool ru) =>
+            ru ? "Нужны Стопка бумаги и Набор для шитья." : "Requires a Stack of Papers and a Sewing Kit.";
+
+        public static string FailedToCheckInventoryStatus(bool ru) =>
+            ru ? "Не удалось проверить инвентарь." : "Failed to inspect inventory.";
+
+        public static string FailedToConsumePaperStackStatus(bool ru) =>
+            ru ? "Не удалось использовать стопку бумаги." : "Failed to consume paper stack.";
+
+        public static string PageLimit60ReachedStatus(bool ru) =>
+            ru ? "Достигнут предел 60 страниц." : "Reached the 60-page limit.";
+
+        public static string PagesSewnSuccessStatus(int addedPages, int totalPages, bool usedScissors, bool ru) =>
+            usedScissors
+                ? (ru
+                    ? $"Подшито +{addedPages} стр. с ножницами (всего {totalPages} / {NotebookDocument.MaxPageCount})."
+                    : $"Sewed +{addedPages} pgs using scissors ({totalPages} / {NotebookDocument.MaxPageCount} total).")
+                : (ru
+                    ? $"Подшито +{addedPages} стр. (всего {totalPages} / {NotebookDocument.MaxPageCount})."
+                    : $"Sewed +{addedPages} pgs ({totalPages} / {NotebookDocument.MaxPageCount} total).");
+
+        public static string SewPagesErrorStatus(bool ru) =>
+            ru ? "Ошибка при подшивке страниц." : "Failed to sew pages.";
+
+        public static string PlayerUnavailableStatus(bool ru) =>
+            ru ? "Игрок недоступен." : "Player is unavailable.";
+
+        public static string FailedToAddTornPageStatus(bool ru) =>
+            ru ? "Не удалось добавить вырванный лист в инвентарь." : "Failed to add torn page to inventory.";
+
+        public static string PageTornSuccessStatus(bool ru) =>
+            ru ? "Страница вырвана и убрана в инвентарь." : "Page torn out and added to inventory.";
+
+        public static string TearPageErrorStatus(bool ru) =>
+            ru ? "Ошибка при вырывании страницы." : "Failed to tear out page.";
+    }
+}

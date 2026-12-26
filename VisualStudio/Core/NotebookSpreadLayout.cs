@@ -152,20 +152,27 @@ namespace StationeryPack.Core
             int pageCount,
             int currentPageIndex,
             bool isTwoPageSpread,
-            float weightKg)
+            float weightKg,
+            bool isRussian = true)
         {
             if (pageCount <= 0)
             {
-                return $"0 / {NotebookDocument.MaxPageCount} стр. ({weightKg:0.00} кг)";
+                return isRussian
+                    ? $"0 / {NotebookDocument.MaxPageCount} стр. ({weightKg:0.00} кг)"
+                    : $"0 / {NotebookDocument.MaxPageCount} pgs ({weightKg:0.00} kg)";
             }
 
             SpreadVisiblePages vis = ResolveVisiblePages(pageCount, currentPageIndex, isTwoPageSpread);
             if (vis.IsSpreadMode && vis.HasRightPage)
             {
-                return $"Стр. {vis.LeftPageIndex + 1}–{vis.RightPageIndex + 1} / {pageCount} ({weightKg:0.00} кг)";
+                return isRussian
+                    ? $"Стр. {vis.LeftPageIndex + 1}–{vis.RightPageIndex + 1} / {pageCount} ({weightKg:0.00} кг)"
+                    : $"Pg. {vis.LeftPageIndex + 1}–{vis.RightPageIndex + 1} / {pageCount} ({weightKg:0.00} kg)";
             }
 
-            return $"Стр. {vis.LeftPageIndex + 1} / {pageCount} ({weightKg:0.00} кг)";
+            return isRussian
+                ? $"Стр. {vis.LeftPageIndex + 1} / {pageCount} ({weightKg:0.00} кг)"
+                : $"Pg. {vis.LeftPageIndex + 1} / {pageCount} ({weightKg:0.00} kg)";
         }
     }
 }

@@ -34,42 +34,17 @@ namespace StationeryPack.UI
             _multiPenDropdownToolId = 0;
         }
 
-        private static string BuildWriterButtonLabel(InventoryToolItem tool)
-        {
-            int pct = Mathf.CeilToInt(tool.ConditionPercent);
-            if (GearNames.IsMulticolorPen(tool.GearName))
-            {
-                return $"4-цветная ({pct}%) ▾";
-            }
+        private static string BuildWriterButtonLabel(InventoryToolItem tool, bool ru) =>
+            NotebookLocalization.FormatWriterButtonLabel(tool.GearName, Mathf.CeilToInt(tool.ConditionPercent), ru);
 
-            return $"{NotebookInventoryBridge.GetFriendlyToolLabel(tool.GearName)} ({pct}%)";
-        }
+        private static string BuildEraserButtonLabel(InventoryToolItem tool, bool ru) =>
+            NotebookLocalization.FormatEraserButtonLabel(tool.GearName, Mathf.CeilToInt(tool.ConditionPercent), ru);
 
-        private static string BuildEraserButtonLabel(InventoryToolItem tool)
-        {
-            string suffix = GearNames.IsAbrasiveSandEraser(tool.GearName) ? " [ручка]" : string.Empty;
-            return $"{NotebookInventoryBridge.GetFriendlyToolLabel(tool.GearName)}{suffix} ({Mathf.CeilToInt(tool.ConditionPercent)}%)";
-        }
+        private static string GetFullInkLabel(InkColor col, bool ru) =>
+            NotebookLocalization.FullInkLabel(col, ru);
 
-        private static string GetFullInkLabel(InkColor col) => col switch
-        {
-            InkColor.Graphite => "Графит",
-            InkColor.Black => "Чёрный",
-            InkColor.Blue => "Синий",
-            InkColor.Red => "Красный",
-            InkColor.Green => "Зелёный",
-            _ => col.ToString()
-        };
-
-        private static string GetShortInkLabel(InkColor col) => col switch
-        {
-            InkColor.Graphite => "Графит",
-            InkColor.Black => "Чёрн.",
-            InkColor.Blue => "Син.",
-            InkColor.Red => "Красн.",
-            InkColor.Green => "Зел.",
-            _ => col.ToString()
-        };
+        private static string GetShortInkLabel(InkColor col, bool ru) =>
+            NotebookLocalization.ShortInkLabel(col, ru);
 
         private GUIStyle? GetInkColorButtonStyle(InkColor color) => color switch
         {
@@ -129,27 +104,31 @@ namespace StationeryPack.UI
         private void RenderTopToolbar(Rect rect)
         {
             DrawFramedPanel(rect);
+            bool ru = _isRussianUi;
 
-            string header = _isTornPageMode
-                ? "ВЫРВАННЫЙ ЛИСТ ИЗ БЛОКНОТА"
-                : "ПОХОДНЫЙ КОЖАНЫЙ БЛОКНОТ";
-            GUI.Label(new Rect(rect.x + 14f, rect.y + 7f, 290f, 24f), header, _titleStyle);
+            string header = NotebookLocalization.HeaderTitle(_isTornPageMode, ru);
+            GUI.Label(new Rect(rect.x + 14f, rect.y + 7f, 320f, 24f), header, _titleStyle);
 
             // Mode buttons (Top-Right) measured dynamically with mini-icons so labels never clip
-            float wText = MeasureButtonWidth("Текст", 82f, hasIcon: true);
-            float wDraw = MeasureButtonWidth("Рисунок", 94f, hasIcon: true);
-            float wStrike = MeasureButtonWidth("Зачеркнуть", 110f, hasIcon: true);
-            float wErase = MeasureButtonWidth("Ластик", 86f, hasIcon: true);
+            string lblText = NotebookLocalization.ModeText(ru);
+            string lblDraw = NotebookLocalization.ModeDraw(ru);
+            string lblStrike = NotebookLocalization.ModeStrike(ru);
+            string lblErase = NotebookLocalization.ModeErase(ru);
+
+            float wText = MeasureButtonWidth(lblText, 76f, hasIcon: true);
+            float wDraw = MeasureButtonWidth(lblDraw, 82f, hasIcon: true);
+            float wStrike = MeasureButtonWidth(lblStrike, 86f, hasIcon: true);
+            float wErase = MeasureButtonWidth(lblErase, 82f, hasIcon: true);
             const float modeGap = 5f;
 
             float mx = rect.xMax - 12f - (wText + wDraw + wStrike + wErase + modeGap * 3f);
-            DrawModeTab(new Rect(mx, rect.y + 6f, wText, 27f), "Текст", NotebookEditTool.WriteText);
+            DrawModeTab(new Rect(mx, rect.y + 6f, wText, 27f), lblText, NotebookEditTool.WriteText);
             mx += wText + modeGap;
-            DrawModeTab(new Rect(mx, rect.y + 6f, wDraw, 27f), "Рисунок", NotebookEditTool.FreehandDraw);
+            DrawModeTab(new Rect(mx, rect.y + 6f, wDraw, 27f), lblDraw, NotebookEditTool.FreehandDraw);
             mx += wDraw + modeGap;
-            DrawModeTab(new Rect(mx, rect.y + 6f, wStrike, 27f), "Зачеркнуть", NotebookEditTool.StrikeThrough);
+            DrawModeTab(new Rect(mx, rect.y + 6f, wStrike, 27f), lblStrike, NotebookEditTool.StrikeThrough);
             mx += wStrike + modeGap;
-            DrawModeTab(new Rect(mx, rect.y + 6f, wErase, 27f), "Ластик", NotebookEditTool.Erase);
+            DrawModeTab(new Rect(mx, rect.y + 6f, wErase, 27f), lblErase, NotebookEditTool.Erase);
 
             if (_toolbarDividerTex != null)
             {
@@ -187,21 +166,22 @@ namespace StationeryPack.UI
                 {
                     GUI.Label(
                         new Rect(startX, startY + 3f, availableWidth, 24f),
-                        "В инвентаре нет ручки или карандаша (режим чтения)",
+                        NotebookLocalization.NoWriterReadOnlyHint(_isRussianUi),
                         _pageInfoStyle);
                 }
                 return;
             }
 
+            string fullOverflowText = NotebookLocalization.OverflowFullLabel(_isRussianUi);
             _rowItemWidthsBuffer.Clear();
             for (int i = 0; i < writers.Count; i++)
             {
-                string label = i < _usableWriterLabels.Count ? _usableWriterLabels[i] : BuildWriterButtonLabel(writers[i]);
+                string label = i < _usableWriterLabels.Count ? _usableWriterLabels[i] : BuildWriterButtonLabel(writers[i], _isRussianUi);
                 bool hasIcon = GetToolMiniIcon(writers[i].GearName) != null;
                 _rowItemWidthsBuffer.Add(MeasureButtonWidth(label, 96f, hasIcon));
             }
 
-            float fullOverflowW = MeasureButtonWidth("Остальное... ▾", 112f);
+            float fullOverflowW = MeasureButtonWidth(fullOverflowText, 96f);
             float compactOverflowW = MeasureButtonWidth("...", CompactOverflowMinWidth);
 
             ToolbarOverflowLayout layout = ToolbarOverflowLayout.Compute(
@@ -215,7 +195,7 @@ namespace StationeryPack.UI
             for (int i = 0; i < layout.VisibleCount; i++)
             {
                 InventoryToolItem tool = writers[i];
-                string label = i < _usableWriterLabels.Count ? _usableWriterLabels[i] : BuildWriterButtonLabel(tool);
+                string label = i < _usableWriterLabels.Count ? _usableWriterLabels[i] : BuildWriterButtonLabel(tool, _isRussianUi);
                 float w = _rowItemWidthsBuffer[i];
                 Rect btnRect = new(x, startY, w, 28f);
 
@@ -265,7 +245,7 @@ namespace StationeryPack.UI
                     }
                 }
 
-                string overflowLabel = layout.UseCompactOverflowLabel ? "..." : "Остальное... ▾";
+                string overflowLabel = layout.UseCompactOverflowLabel ? "..." : fullOverflowText;
                 Rect overflowRect = new(startX + availableWidth - layout.OverflowButtonWidth, startY, layout.OverflowButtonWidth, 28f);
                 bool dropdownOpen = _openDropdown == ActiveToolbarDropdown.OverflowTools;
 
@@ -312,7 +292,7 @@ namespace StationeryPack.UI
 
             foreach (InkColor col in colors)
             {
-                string name = GetShortInkLabel(col);
+                string name = GetShortInkLabel(col, _isRussianUi);
                 float w = MeasureButtonWidth(name, 58f);
                 if (x + w > maxX)
                 {
@@ -344,9 +324,9 @@ namespace StationeryPack.UI
         {
             if (Settings.Settings.Instance.stationeryMode == StationeryMode.Simplified)
             {
-                string modeNote = Settings.Settings.Instance.allowErasingPenInSimplified
-                    ? "Упрощённый режим: ластик стирает карандаш и ручку без предмета (колёсико — размер)"
-                    : "Упрощённый режим: ластик стирает карандаш без предмета (колёсико — размер)";
+                string modeNote = NotebookLocalization.SimplifiedEraserHint(
+                    Settings.Settings.Instance.allowErasingPenInSimplified,
+                    _isRussianUi);
                 GUI.Label(new Rect(startX, startY + 3f, availableWidth, 24f), modeNote, _pageInfoStyle);
                 return;
             }
@@ -354,19 +334,20 @@ namespace StationeryPack.UI
             List<InventoryToolItem> erasers = _usableErasers;
             if (erasers.Count == 0)
             {
-                GUI.Label(new Rect(startX, startY + 3f, availableWidth, 24f), "Нет ластика или карандаша с ластиком в инвентаре", _pageInfoStyle);
+                GUI.Label(new Rect(startX, startY + 3f, availableWidth, 24f), NotebookLocalization.NoEraserHint(_isRussianUi), _pageInfoStyle);
                 return;
             }
 
+            string fullOverflowText = NotebookLocalization.OverflowFullLabel(_isRussianUi);
             _rowItemWidthsBuffer.Clear();
             for (int i = 0; i < erasers.Count; i++)
             {
-                string label = i < _usableEraserLabels.Count ? _usableEraserLabels[i] : BuildEraserButtonLabel(erasers[i]);
+                string label = i < _usableEraserLabels.Count ? _usableEraserLabels[i] : BuildEraserButtonLabel(erasers[i], _isRussianUi);
                 bool hasIcon = GetToolMiniIcon(erasers[i].GearName) != null;
                 _rowItemWidthsBuffer.Add(MeasureButtonWidth(label, 120f, hasIcon));
             }
 
-            float fullOverflowW = MeasureButtonWidth("Остальное... ▾", 112f);
+            float fullOverflowW = MeasureButtonWidth(fullOverflowText, 96f);
             float compactOverflowW = MeasureButtonWidth("...", CompactOverflowMinWidth);
 
             ToolbarOverflowLayout layout = ToolbarOverflowLayout.Compute(
@@ -380,7 +361,7 @@ namespace StationeryPack.UI
             for (int i = 0; i < layout.VisibleCount; i++)
             {
                 InventoryToolItem er = erasers[i];
-                string label = i < _usableEraserLabels.Count ? _usableEraserLabels[i] : BuildEraserButtonLabel(er);
+                string label = i < _usableEraserLabels.Count ? _usableEraserLabels[i] : BuildEraserButtonLabel(er, _isRussianUi);
                 float w = _rowItemWidthsBuffer[i];
                 bool active = er.InstanceId == _selectedEraserInstanceId;
                 if (DrawNotebookButton(new Rect(x, startY, w, 28f), label, active ? _btnActiveStyle : _btnStyle, GetToolMiniIcon(er.GearName)))
@@ -405,7 +386,7 @@ namespace StationeryPack.UI
                     }
                 }
 
-                string overflowLabel = layout.UseCompactOverflowLabel ? "..." : "Остальное... ▾";
+                string overflowLabel = layout.UseCompactOverflowLabel ? "..." : fullOverflowText;
                 Rect overflowRect = new(startX + availableWidth - layout.OverflowButtonWidth, startY, layout.OverflowButtonWidth, 28f);
                 bool dropdownOpen = _openDropdown == ActiveToolbarDropdown.OverflowTools;
 
@@ -485,7 +466,8 @@ namespace StationeryPack.UI
                 InkColor col = colors[i];
                 Rect rowRect = new(popupX + pad, y, popupW - pad * 2f, rowH);
                 bool active = _multiPenInkColor == col;
-                string label = active ? $"● {GetFullInkLabel(col)}" : GetFullInkLabel(col);
+                string fullInk = GetFullInkLabel(col, _isRussianUi);
+                string label = active ? $"● {fullInk}" : fullInk;
 
                 if (DrawNotebookButton(rowRect, label, GetInkColorButtonStyle(col)))
                 {
@@ -522,7 +504,7 @@ namespace StationeryPack.UI
 
             for (int i = 0; i < items.Count; i++)
             {
-                string lbl = isEraseMode ? BuildEraserButtonLabel(items[i]) : BuildWriterButtonLabel(items[i]);
+                string lbl = isEraseMode ? BuildEraserButtonLabel(items[i], _isRussianUi) : BuildWriterButtonLabel(items[i], _isRussianUi);
                 bool hasIcon = GetToolMiniIcon(items[i].GearName) != null;
                 maxLabelW = Mathf.Max(maxLabelW, MeasureButtonWidth(lbl, 190f, hasIcon));
                 contentH += rowH;
@@ -552,7 +534,7 @@ namespace StationeryPack.UI
             for (int i = 0; i < items.Count; i++)
             {
                 InventoryToolItem tool = items[i];
-                string lbl = isEraseMode ? BuildEraserButtonLabel(tool) : BuildWriterButtonLabel(tool);
+                string lbl = isEraseMode ? BuildEraserButtonLabel(tool, _isRussianUi) : BuildWriterButtonLabel(tool, _isRussianUi);
                 Rect rowRect = new(popupX + pad, y, itemW, rowH);
 
                 Texture2D? itemIcon = GetToolMiniIcon(tool.GearName);
@@ -597,7 +579,7 @@ namespace StationeryPack.UI
                         for (int c = 0; c < cols.Length; c++)
                         {
                             Rect swRect = new(popupX + pad + c * (swW + swGap), y, swW, swatchRowH);
-                            if (DrawNotebookButton(swRect, GetShortInkLabel(cols[c]), GetInkColorButtonStyle(cols[c])))
+                            if (DrawNotebookButton(swRect, GetShortInkLabel(cols[c], _isRussianUi), GetInkColorButtonStyle(cols[c])))
                             {
                                 SelectMultiPenColor(tool.InstanceId, cols[c]);
                             }

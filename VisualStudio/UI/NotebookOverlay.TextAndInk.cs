@@ -549,7 +549,7 @@ namespace StationeryPack.UI
             if (ctrl && ev.keyCode == KeyCode.C)
             {
                 GUIUtility.systemCopyBuffer = page.GetPlainText();
-                ShowStatus("Текст страницы скопирован в буфер обмена.");
+                ShowStatus(NotebookLocalization.PageCopiedToClipboard(_isRussianUi));
                 ev.Use();
                 return;
             }
@@ -621,7 +621,7 @@ namespace StationeryPack.UI
                 {
                     if (!TryResolveActiveWriter(out InventoryToolItem strikeWriter, out _))
                     {
-                        ShowStatus("Нужна ручка или карандаш в инвентаре для зачёркивания.");
+                        ShowStatus(NotebookLocalization.NeedWriterForStrikeThrough(_isRussianUi));
                         ev.Use();
                         return;
                     }
@@ -661,7 +661,7 @@ namespace StationeryPack.UI
                         maxLineWidth,
                         MeasurePlainLineWidth))
                 {
-                    ShowStatus("Строка выше заполнена до правого края.", 1.5f);
+                    ShowStatus(NotebookLocalization.LineAboveFull(_isRussianUi), 1.5f);
                     ev.Use();
                     return;
                 }
@@ -695,11 +695,11 @@ namespace StationeryPack.UI
                 }
                 else if (blockedPen)
                 {
-                    ShowStatus("Чернила ручки нельзя стереть обычным ластиком! Используй «Зачеркнуть», песчаный ластик или вырви лист.");
+                    ShowStatus(NotebookLocalization.PenInkRequiresSandEraser(_isRussianUi));
                 }
                 else if (!perm.CanEraseAnything)
                 {
-                    ShowStatus("В инвентаре нет ластика или карандаша с ластиком.");
+                    ShowStatus(NotebookLocalization.NoEraserInInventoryStatus(_isRussianUi));
                 }
 
                 ev.Use();
@@ -787,7 +787,7 @@ namespace StationeryPack.UI
             if (ev.type == EventType.ScrollWheel && _activeTool != NotebookEditTool.WriteText)
             {
                 BrushThickness = Mathf.Clamp(BrushThickness - ev.delta.y * 0.35f, 1.5f, 8.0f);
-                ShowStatus($"Толщина линии/ластика: {BrushThickness:0.0}", 1.5f);
+                ShowStatus(NotebookLocalization.BrushThicknessStatus(BrushThickness, _isRussianUi), 1.5f);
                 ev.Use();
                 return;
             }
@@ -810,7 +810,7 @@ namespace StationeryPack.UI
                 {
                     if (!TryResolveActiveWriter(out _, out WritingInstrumentKind instKind))
                     {
-                        ShowStatus("В инвентаре нет ручки или карандаша.");
+                        ShowStatus(NotebookLocalization.NoWriterShortStatus(_isRussianUi));
                         ev.Use();
                         return;
                     }
@@ -876,7 +876,7 @@ namespace StationeryPack.UI
         {
             if (!TryResolveActiveWriter(out InventoryToolItem writer, out WritingInstrumentKind instKind))
             {
-                ShowStatus("Возьми в инвентарь ручку или карандаш, чтобы писать в блокноте.");
+                ShowStatus(NotebookLocalization.NeedWriterToTypeStatus(_isRussianUi));
                 return;
             }
 
@@ -911,15 +911,11 @@ namespace StationeryPack.UI
 
             if (limitReason == TextInsertLimitReason.PageBottomReached)
             {
-                ShowStatus(
-                    _isTornPageMode
-                        ? "Достигнут низ листа."
-                        : "Достигнут низ страницы — перелистни на следующую.",
-                    1.8f);
+                ShowStatus(NotebookLocalization.PageBottomReachedStatus(_isTornPageMode, _isRussianUi), 1.8f);
             }
             else if (limitReason == TextInsertLimitReason.LineWidthReached && insertedCount == 0)
             {
-                ShowStatus("Достигнут правый край строки (Enter — новая строка).", 1.5f);
+                ShowStatus(NotebookLocalization.LineRightMarginReachedStatus(_isRussianUi), 1.5f);
             }
         }
 
@@ -1078,7 +1074,7 @@ namespace StationeryPack.UI
 
             if (!perm.CanEraseAnything)
             {
-                ShowStatus("Нет ластика в инвентаре!");
+                ShowStatus(NotebookLocalization.NoEraserShortStatus(_isRussianUi));
                 return;
             }
 
@@ -1087,7 +1083,7 @@ namespace StationeryPack.UI
                 if (!IsToolUsableInInventory(perm.UsedToolInstanceId))
                 {
                     _dragEraserBroke = true;
-                    ShowStatus("Ластик полностью стёрся!");
+                    ShowStatus(NotebookLocalization.EraserWornOutStatus(_isRussianUi));
                     return;
                 }
             }
@@ -1154,7 +1150,7 @@ namespace StationeryPack.UI
             }
             else if (blockedPenText || blockedPenStroke)
             {
-                ShowStatus("Чернила ручки нельзя стереть обычным ластиком! Используй «Зачеркнуть», песчаный ластик или вырви лист.");
+                ShowStatus(NotebookLocalization.PenInkRequiresSandEraser(_isRussianUi));
             }
         }
 
@@ -1212,7 +1208,7 @@ namespace StationeryPack.UI
                 _dragEraserBroke = true;
                 if (!finalFlush)
                 {
-                    ShowStatus("Ластик полностью стёрся!");
+                    ShowStatus(NotebookLocalization.EraserWornOutStatus(_isRussianUi));
                 }
             }
         }

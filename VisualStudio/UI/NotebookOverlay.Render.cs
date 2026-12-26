@@ -136,11 +136,11 @@ namespace StationeryPack.UI
 
             if (_isTearingPage)
             {
-                RenderActionProgressModal(bodyRect, "Вырывание страницы...", GetTearProgress01());
+                RenderActionProgressModal(bodyRect, NotebookLocalization.TearingPageModalTitle(_isRussianUi), GetTearProgress01());
             }
             else if (_isSewingPages)
             {
-                RenderActionProgressModal(bodyRect, "Подшивка страниц...", GetSewProgress01());
+                RenderActionProgressModal(bodyRect, NotebookLocalization.SewingPagesModalTitle(_isRussianUi), GetSewProgress01());
             }
 
             if (isRepaint)
@@ -185,7 +185,7 @@ namespace StationeryPack.UI
                 Rect emptyRect = new(bodyRect.x + 40f, bodyRect.y + 14f, bodyRect.width - 56f, bodyRect.height - 28f);
                 GUI.Label(
                     emptyRect,
-                    "Все листы вырваны — осталась кожаная обложка.\nПодшей новую стопку бумаги кнопкой снизу!",
+                    NotebookLocalization.EmptyNotebookCoverMessage(_isRussianUi),
                     _titleStyle);
                 return;
             }
@@ -308,10 +308,12 @@ namespace StationeryPack.UI
             DrawFramedPanel(rect);
 
             bool compactBar = rect.width < 810f;
+            bool ru = _isRussianUi;
 
-            float closeW = MeasureButtonWidth("Закрыть [Esc]", 104f);
+            string closeLabel = NotebookLocalization.CloseEscButton(ru);
+            float closeW = MeasureButtonWidth(closeLabel, 104f);
             float rightX = rect.xMax - 12f - closeW;
-            if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, closeW, 30f), "Закрыть [Esc]", _btnStyle))
+            if (DrawNotebookButton(new Rect(rightX, rect.y + 9f, closeW, 30f), closeLabel, _btnStyle))
             {
                 Close();
             }
@@ -328,19 +330,21 @@ namespace StationeryPack.UI
                 bool canPrev = vis.CanTurnPrevious;
                 bool canNext = vis.CanTurnNext(_activeNotebook.PageCount);
 
-                float prevW = MeasureButtonWidth("◀ Пред.", 72f);
-                float nextW = MeasureButtonWidth("След. ▶", 72f);
+                string prevLabel = NotebookLocalization.PrevPageButton(ru);
+                string nextLabel = NotebookLocalization.NextPageButton(ru);
+                float prevW = MeasureButtonWidth(prevLabel, 72f);
+                float nextW = MeasureButtonWidth(nextLabel, 72f);
 
                 float leftX = rect.x + 12f;
                 GUI.enabled = prevEnabled && canPrev;
-                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, prevW, 30f), "◀ Пред.", _btnStyle))
+                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, prevW, 30f), prevLabel, _btnStyle))
                 {
                     TurnPage(-1);
                 }
                 leftX += prevW + 5f;
 
                 GUI.enabled = prevEnabled && canNext;
-                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, nextW, 30f), "След. ▶", _btnStyle))
+                if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, nextW, 30f), nextLabel, _btnStyle))
                 {
                     TurnPage(1);
                 }
@@ -349,7 +353,7 @@ namespace StationeryPack.UI
                 // Single-page / Two-page spread view toggle directly under the notebook
                 GUI.enabled = prevEnabled;
                 Texture2D? viewIcon = compactBar ? null : (spread ? _iconSpreadPagesTex : _iconSinglePageTex);
-                string viewLabel = spread ? "2 стр." : "1 стр.";
+                string viewLabel = NotebookLocalization.ViewModeButton(spread, ru);
                 float viewW = MeasureButtonWidth(viewLabel, compactBar ? 58f : 74f, hasIcon: viewIcon != null);
                 if (DrawNotebookButton(new Rect(leftX, rect.y + 9f, viewW, 30f), viewLabel, spread ? _btnActiveStyle : _btnStyle, viewIcon))
                 {
@@ -358,7 +362,7 @@ namespace StationeryPack.UI
                 leftX += viewW + 10f;
 
                 bool confirmingTear = Time.realtimeSinceStartup <= _tearConfirmDeadline;
-                string tearLabel = confirmingTear ? "Точно вырвать?" : "Вырвать лист";
+                string tearLabel = NotebookLocalization.TearPageButton(confirmingTear, ru);
                 Texture2D? tearIcon = compactBar ? null : _iconTearPageTex;
                 float tearW = MeasureButtonWidth(tearLabel, 112f, hasIcon: tearIcon != null);
                 rightX -= tearW + 6f;
@@ -375,9 +379,11 @@ namespace StationeryPack.UI
 
                 bool canSew = _activeNotebook.CanAddPaperStack(out int toAdd) && _hasPaperStackInInv && _hasSewingKitInInv;
                 Texture2D? sewIcon = compactBar ? null : _iconSewNeedleTex;
-                string sewLabel = _activeNotebook.PageCount >= NotebookDocument.MaxPageCount
-                    ? "Макс. 60 стр."
-                    : (compactBar ? $"+{Math.Max(1, toAdd)} стр." : $"+{Math.Max(1, toAdd)} стр. (Шитьё)");
+                string sewLabel = NotebookLocalization.SewPagesButton(
+                    atMax: _activeNotebook.PageCount >= NotebookDocument.MaxPageCount,
+                    compact: compactBar,
+                    pagesToAdd: toAdd,
+                    ru);
                 float sewW = MeasureButtonWidth(sewLabel, compactBar ? 74f : 126f, hasIcon: sewIcon != null);
                 rightX -= sewW + 6f;
 
@@ -394,13 +400,14 @@ namespace StationeryPack.UI
                     _activeNotebook.PageCount,
                     _activeNotebook.CurrentPageIndex,
                     spread,
-                    _activeNotebook.CalculateWeightKg());
+                    _activeNotebook.CalculateWeightKg(),
+                    ru);
                 GUI.Label(new Rect(leftX, rect.y + 12f, infoW, 24f), pageText, _pageInfoStyle);
             }
             else
             {
                 float infoW = Mathf.Max(120f, rightX - (rect.x + 24f));
-                GUI.Label(new Rect(rect.x + 16f, rect.y + 12f, infoW, 24f), "Отдельный лист (можно дописать, выложить или сжечь)", _pageInfoStyle);
+                GUI.Label(new Rect(rect.x + 16f, rect.y + 12f, infoW, 24f), NotebookLocalization.TornPageFooterHint(ru), _pageInfoStyle);
             }
         }
 
@@ -435,7 +442,7 @@ namespace StationeryPack.UI
             Rect fill = new(track.x + 2f, track.y + 2f, Mathf.Max(0f, (track.width - 4f) * Mathf.Clamp01(progress)), track.height - 4f);
             GUI.DrawTexture(fill, _progressFillTex);
 
-            GUI.Label(new Rect(box.x + 14f, box.y + 64f, box.width - 28f, 20f), "Нажми [Esc] для отмены", _statusStyle);
+            GUI.Label(new Rect(box.x + 14f, box.y + 64f, box.width - 28f, 20f), NotebookLocalization.PressEscToCancel(_isRussianUi), _statusStyle);
         }
 
         private bool DrawNotebookButton(Rect rect, string label, GUIStyle? style, Texture2D? icon = null)
