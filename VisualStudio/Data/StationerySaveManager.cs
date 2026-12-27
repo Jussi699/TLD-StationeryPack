@@ -141,6 +141,7 @@ namespace StationeryPack.Data
                         }
 
                         nb.DocumentId = SanitizeEntityId(nb.DocumentId);
+                        nb.Title = NotebookDocument.SanitizeTitle(nb.Title);
                         if (!string.IsNullOrWhiteSpace(nb.ItemGuid))
                         {
                             _notebooksByGuid[nb.ItemGuid] = nb;
@@ -221,6 +222,28 @@ namespace StationeryPack.Data
         {
             int pages = GetNotebookPageCountFast(itemGuid, gearInstanceId);
             return NotebookDocument.ComputeWeightKg(pages, singleLeatherWeightKg, paperStackWeightKg);
+        }
+
+        public string GetNotebookTitleFast(string? itemGuid, int gearInstanceId)
+        {
+            NotebookIndexEntry? nb = FindNotebookMeta(itemGuid, gearInstanceId);
+            if (nb == null)
+            {
+                return string.Empty;
+            }
+
+            if (!string.IsNullOrWhiteSpace(nb.Title))
+            {
+                return nb.Title;
+            }
+
+            if (_loadedNotebooks.TryGetValue(nb.DocumentId, out NotebookDocument? loaded) &&
+                !string.IsNullOrWhiteSpace(loaded.Title))
+            {
+                return loaded.Title;
+            }
+
+            return string.Empty;
         }
 
         public string GetItemPreviewFast(int gearInstanceId, bool isNotebook) =>
@@ -792,6 +815,7 @@ namespace StationeryPack.Data
                 DocumentId = doc.DocumentId,
                 PageCount = doc.PageCount,
                 CurrentPageIndex = doc.CurrentPageIndex,
+                Title = NotebookDocument.SanitizeTitle(doc.Title),
                 Preview = doc.GetPreviewSummary()
             };
 

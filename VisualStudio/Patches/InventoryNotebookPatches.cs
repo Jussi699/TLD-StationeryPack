@@ -344,6 +344,15 @@ namespace StationeryPack.Patches
                     ? $"Страниц: {pages} / {NotebookDocument.MaxPageCount}"
                     : $"Pages: {pages} / {NotebookDocument.MaxPageCount}";
 
+                string customTitle = ModMain.SaveMgr.GetNotebookTitleFast(guid, gi.m_InstanceID);
+                if (!string.IsNullOrWhiteSpace(customTitle))
+                {
+                    string shortTitle = FormatInlineNotePreview(customTitle, maxChars: 34);
+                    return ru
+                        ? $"{baseText}    Название: «{shortTitle}»"
+                        : $"{baseText}    Title: \"{shortTitle}\"";
+                }
+
                 string rawPreview = ModMain.SaveMgr.GetItemPreviewFast(guid, gi.m_InstanceID, isNotebook: true);
                 string preview = NotebookDocument.ResolveLocalizedPreviewText(rawPreview, ru);
                 if (string.IsNullOrWhiteSpace(preview))

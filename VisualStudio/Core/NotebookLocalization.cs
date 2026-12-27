@@ -291,5 +291,18 @@ namespace StationeryPack.Core
                 ? $"ЛКМ — к закладке (стр. {bookmarkedOneBasedPage})  |  ПКМ / Ctrl+B — переставить сюда"
                 : $"LMB — jump to bookmark (pg. {bookmarkedOneBasedPage})  |  RMB / Ctrl+B — move here";
         }
+
+        public static string TitlePlaceholder(bool ru) =>
+            ru ? "Название (пусто — сброс)..." : "Title (empty — reset)...";
+
+        public static string TitleSavedStatus(string title, bool ru) =>
+            ru
+                ? $"Название блокнота: «{title}»."
+                : $"Notebook renamed to \"{title}\".";
+
+        public static string TitleResetStatus(bool ru) =>
+            ru
+                ? "Возвращено стандартное название блокнота."
+                : "Restored default notebook title.";
     }
 }

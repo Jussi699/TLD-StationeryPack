@@ -52,6 +52,8 @@ namespace StationeryPack.UI
         private GUIStyle? _pageNumberActiveStyle;
         private GUIStyle? _progressLabelStyle;
         private GUIStyle? _ribbonBadgeStyle;
+        private GUIStyle? _titleInputTextStyle;
+        private GUIStyle? _titlePlaceholderStyle;
         private int _cachedRibbonBadgeNumber = -1;
         private string _cachedRibbonBadgeString = string.Empty;
         private int _cachedRibbonHintPage = -2;
@@ -90,6 +92,10 @@ namespace StationeryPack.UI
                     {
                         CancelSewPagesProgress();
                     }
+                    else if (_isEditingTitle)
+                    {
+                        CancelTitleEdit(silent: false);
+                    }
                     else if (IsAnyDropdownOpen)
                     {
                         CloseActiveDropdown();
@@ -99,6 +105,22 @@ namespace StationeryPack.UI
                         Close();
                     }
                     return;
+                }
+
+                if (!IsActionInProgress)
+                {
+                    if (_isEditingTitle)
+                    {
+                        HandleTitleEditKeyDown(ev);
+                        return;
+                    }
+
+                    if (!_isTornPageMode && ev.keyCode == KeyCode.F2)
+                    {
+                        BeginTitleEdit();
+                        ev.Use();
+                        return;
+                    }
                 }
             }
 
@@ -137,6 +159,7 @@ namespace StationeryPack.UI
             }
 
             RenderTopToolbar(topBarRect);
+            HandleOutsideTitleEditClick(ev);
             RenderPaperBody(bodyRect);
             RenderBottomBar(bottomBarRect);
             RenderBookmarkRibbonTail(bodyRect, IsTwoPageSpreadActive);
@@ -491,6 +514,34 @@ namespace StationeryPack.UI
             return clicked;
         }
 
+        private bool DrawIconOnlyButton(Rect rect, Texture2D? icon, GUIStyle? style)
+        {
+            if (GUI.enabled && rect.Contains(GetMouseGuiPosition()))
+            {
+                _hoveringAnyButtonThisFrame = true;
+            }
+
+            bool clicked = GUI.Button(rect, string.Empty, style);
+            if (icon != null)
+            {
+                Rect iconRect = new(
+                    Mathf.Round(rect.x + (rect.width - 14f) * 0.5f),
+                    Mathf.Round(rect.y + (rect.height - 14f) * 0.5f),
+                    14f,
+                    14f);
+
+                Color prev = GUI.color;
+                if (!GUI.enabled)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, 0.45f);
+                }
+                GUI.DrawTexture(iconRect, icon);
+                GUI.color = prev;
+            }
+
+            return clicked;
+        }
+
         private void SetPointerHandCursor(bool useHand)
         {
             if (useHand == _isHandCursorActive)
@@ -622,6 +673,23 @@ namespace StationeryPack.UI
                 padding = new RectOffset(0, 0, 0, 0)
             };
             _ribbonBadgeStyle.normal.textColor = new Color(0.98f, 0.88f, 0.62f, 0.98f);
+
+            _titleInputTextStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Clip,
+                padding = new RectOffset(0, 0, 0, 0)
+            };
+            _titleInputTextStyle.normal.textColor = new Color(0.96f, 0.95f, 0.90f, 1f);
+
+            _titlePlaceholderStyle = new GUIStyle(_titleInputTextStyle)
+            {
+                fontStyle = FontStyle.Italic
+            };
+            _titlePlaceholderStyle.normal.textColor = new Color(0.62f, 0.66f, 0.70f, 0.80f);
 
             _btnStyle = MakeButtonStyle(_btnNormalTex!, _btnNormalHoverTex, new Color(0.89f, 0.91f, 0.93f));
             _btnActiveStyle = MakeButtonStyle(_btnActiveTex!, _btnActiveHoverTex, Color.white);
@@ -970,6 +1038,8 @@ namespace StationeryPack.UI
             _pageNumberActiveStyle = null;
             _progressLabelStyle = null;
             _ribbonBadgeStyle = null;
+            _titleInputTextStyle = null;
+            _titlePlaceholderStyle = null;
         }
 
         private static void DestroyTex(ref Texture2D? tex)

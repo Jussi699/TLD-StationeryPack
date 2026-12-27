@@ -22,6 +22,11 @@ namespace StationeryPack.UI
         private int _multiPenDropdownToolId;
         private InkColor _multiPenInkColor = InkColor.Black;
 
+        private bool _isEditingTitle;
+        private string _titleEditBuffer = string.Empty;
+        private Rect _titleEditBarTotalRect;
+        private float _titleCaretOrigin;
+
         private readonly List<InventoryToolItem> _overflowWritersCache = new();
         private readonly List<InventoryToolItem> _overflowErasersCache = new();
         private readonly List<float> _rowItemWidthsBuffer = new();
@@ -106,9 +111,6 @@ namespace StationeryPack.UI
             DrawFramedPanel(rect);
             bool ru = _isRussianUi;
 
-            string header = NotebookLocalization.HeaderTitle(_isTornPageMode, ru);
-            GUI.Label(new Rect(rect.x + 14f, rect.y + 7f, 320f, 24f), header, _titleStyle);
-
             // Mode buttons (Top-Right) measured dynamically with mini-icons so labels never clip
             string lblText = NotebookLocalization.ModeText(ru);
             string lblDraw = NotebookLocalization.ModeDraw(ru);
@@ -122,6 +124,9 @@ namespace StationeryPack.UI
             const float modeGap = 5f;
 
             float mx = rect.xMax - 12f - (wText + wDraw + wStrike + wErase + modeGap * 3f);
+
+            RenderNotebookHeaderTitleArea(rect, maxRightX: mx - 10f, ru);
+
             DrawModeTab(new Rect(mx, rect.y + 6f, wText, 27f), lblText, NotebookEditTool.WriteText);
             mx += wText + modeGap;
             DrawModeTab(new Rect(mx, rect.y + 6f, wDraw, 27f), lblDraw, NotebookEditTool.FreehandDraw);
@@ -621,6 +626,253 @@ namespace StationeryPack.UI
             GUI.DrawTexture(new Rect(rect.x, rect.yMax - t, rect.width, t), _selectionOutlineTex);
             GUI.DrawTexture(new Rect(rect.x, rect.y, t, rect.height), _selectionOutlineTex);
             GUI.DrawTexture(new Rect(rect.xMax - t, rect.y, t, rect.height), _selectionOutlineTex);
+        }
+
+        private void BeginTitleEdit()
+        {
+            if (_isTornPageMode || _activeNotebook == null || IsActionInProgress)
+            {
+                return;
+            }
+
+            CloseActiveDropdown();
+            ResetCanvasDragPartial();
+            _tearConfirmDeadline = 0f;
+            _isEditingTitle = true;
+            _titleEditBuffer = _activeNotebook.Title ?? string.Empty;
+            _titleCaretOrigin = Time.realtimeSinceStartup;
+            NotebookInventoryBridge.PlayGuiClick();
+        }
+
+        private void CancelTitleEdit(bool silent)
+        {
+            if (!_isEditingTitle)
+            {
+                return;
+            }
+
+            _isEditingTitle = false;
+            _titleEditBuffer = string.Empty;
+            if (!silent)
+            {
+                NotebookInventoryBridge.PlayGuiClick();
+            }
+        }
+
+        private void CommitTitleEdit()
+        {
+            if (!_isEditingTitle)
+            {
+                return;
+            }
+
+            _isEditingTitle = false;
+            if (_activeNotebook != null)
+            {
+                bool changed = _activeNotebook.SetCustomTitle(_titleEditBuffer);
+                if (changed)
+                {
+                    MarkActiveContentDirty();
+                }
+
+                NotebookInventoryBridge.PlayGuiClick();
+                ShowStatus(
+                    string.IsNullOrEmpty(_activeNotebook.Title)
+                        ? NotebookLocalization.TitleResetStatus(_isRussianUi)
+                        : NotebookLocalization.TitleSavedStatus(_activeNotebook.Title, _isRussianUi),
+                    2.4f);
+            }
+            _titleEditBuffer = string.Empty;
+        }
+
+        private void HandleOutsideTitleEditClick(Event? ev)
+        {
+            if (!_isEditingTitle || ev == null || ev.type != EventType.MouseDown)
+            {
+                return;
+            }
+
+            if (!_titleEditBarTotalRect.Contains(ev.mousePosition))
+            {
+                CancelTitleEdit(silent: false);
+                ev.Use();
+            }
+        }
+
+        private void HandleTitleEditKeyDown(Event ev)
+        {
+            if (ev.keyCode is KeyCode.Return or KeyCode.KeypadEnter)
+            {
+                CommitTitleEdit();
+                ev.Use();
+                return;
+            }
+
+            bool ctrl = ev.control || ev.command;
+            if (ev.keyCode == KeyCode.Backspace)
+            {
+                if (ctrl)
+                {
+                    _titleEditBuffer = string.Empty;
+                }
+                else if (_titleEditBuffer.Length > 0)
+                {
+                    _titleEditBuffer = _titleEditBuffer[..^1];
+                }
+                _titleCaretOrigin = Time.realtimeSinceStartup;
+                ev.Use();
+                return;
+            }
+
+            if (ctrl && ev.keyCode == KeyCode.V)
+            {
+                string pasted = NotebookDocument.SanitizeTitle(GUIUtility.systemCopyBuffer);
+                if (!string.IsNullOrEmpty(pasted) && _titleEditBuffer.Length < NotebookDocument.MaxCustomTitleLength)
+                {
+                    int room = NotebookDocument.MaxCustomTitleLength - _titleEditBuffer.Length;
+                    _titleEditBuffer += pasted.Length <= room ? pasted : pasted[..room];
+                    _titleCaretOrigin = Time.realtimeSinceStartup;
+                }
+                ev.Use();
+                return;
+            }
+
+            if (!ctrl && !ev.alt && ev.character != '\0' && !char.IsControl(ev.character) &&
+                ev.character is not '\r' and not '\n' and not '\t')
+            {
+                if (_titleEditBuffer.Length < NotebookDocument.MaxCustomTitleLength)
+                {
+                    _titleEditBuffer += ev.character;
+                    _titleCaretOrigin = Time.realtimeSinceStartup;
+                }
+                ev.Use();
+                return;
+            }
+
+            ev.Use();
+        }
+
+        private void RenderNotebookHeaderTitleArea(Rect toolbarRect, float maxRightX, bool ru)
+        {
+            float leftX = toolbarRect.x + 14f;
+            float maxAreaW = Mathf.Max(140f, maxRightX - leftX);
+
+            if (_isTornPageMode || _activeNotebook == null)
+            {
+                GUI.Label(
+                    new Rect(leftX, toolbarRect.y + 7f, maxAreaW, 24f),
+                    NotebookLocalization.HeaderTitle(isTornPageMode: true, ru),
+                    _titleStyle);
+                return;
+            }
+
+            if (!_isEditingTitle)
+            {
+                string displayTitle = !string.IsNullOrWhiteSpace(_activeNotebook.Title)
+                    ? _activeNotebook.Title
+                    : NotebookLocalization.HeaderTitle(isTornPageMode: false, ru);
+
+                float measuredTitleW = 240f;
+                if (_titleStyle != null)
+                {
+                    _measureGuiContent.text = displayTitle;
+                    measuredTitleW = Mathf.Ceil(_titleStyle.CalcSize(_measureGuiContent).x) + 6f;
+                    _measureGuiContent.text = string.Empty;
+                }
+
+                const float editBtnSize = 25f;
+                float titleW = Mathf.Clamp(measuredTitleW, 90f, Mathf.Max(90f, maxAreaW - editBtnSize - 6f));
+                Rect titleLabelRect = new(leftX, toolbarRect.y + 6f, titleW, 26f);
+                Rect editBtnRect = new(titleLabelRect.xMax + 4f, toolbarRect.y + 7f, editBtnSize, editBtnSize);
+
+                bool hoverTitle = GUI.enabled && !IsAnyDropdownOpen && titleLabelRect.Contains(GetMouseGuiPosition());
+                if (hoverTitle)
+                {
+                    _hoveringAnyButtonThisFrame = true;
+                    if (_toolbarDividerTex != null)
+                    {
+                        GUI.DrawTexture(new Rect(titleLabelRect.x, titleLabelRect.yMax - 2f, titleW - 4f, 1f), _toolbarDividerTex);
+                    }
+                }
+
+                GUI.Label(titleLabelRect, displayTitle, _titleStyle);
+
+                Event? ev = Event.current;
+                if (GUI.enabled && !IsAnyDropdownOpen && ev != null && ev.type == EventType.MouseDown &&
+                    ev.button == 0 && titleLabelRect.Contains(ev.mousePosition))
+                {
+                    BeginTitleEdit();
+                    ev.Use();
+                }
+
+                if (DrawIconOnlyButton(editBtnRect, _iconModeDrawTex, _btnStyle))
+                {
+                    BeginTitleEdit();
+                }
+
+                return;
+            }
+
+            // Active inline IL2CPP-safe title input field
+            const float actionBtnW = 27f;
+            const float actionGap = 4f;
+            float boxW = Mathf.Clamp(maxAreaW - (actionBtnW * 2f + actionGap * 2f), 110f, 300f);
+            Rect boxRect = new(leftX, toolbarRect.y + 6f, boxW, 27f);
+            Rect saveBtnRect = new(boxRect.xMax + actionGap, toolbarRect.y + 6f, actionBtnW, 27f);
+            Rect cancelBtnRect = new(saveBtnRect.xMax + actionGap, toolbarRect.y + 6f, actionBtnW, 27f);
+            _titleEditBarTotalRect = new Rect(leftX, toolbarRect.y + 5f, cancelBtnRect.xMax - leftX, 29f);
+
+            if (_progressTrackTex != null)
+            {
+                GUI.DrawTexture(boxRect, _progressTrackTex);
+            }
+            DrawButtonSelectionOutline(boxRect);
+
+            Rect innerTextRect = new(boxRect.x + 8f, boxRect.y + 2f, boxRect.width - 16f, boxRect.height - 4f);
+            float caretLocalX = 0f;
+
+            if (_titleEditBuffer.Length == 0)
+            {
+                GUI.Label(innerTextRect, NotebookLocalization.TitlePlaceholder(ru), _titlePlaceholderStyle);
+            }
+            else
+            {
+                GUI.Label(innerTextRect, _titleEditBuffer, _titleInputTextStyle);
+                if (_titleInputTextStyle != null)
+                {
+                    caretLocalX = NotebookPageBounds.MeasureLayoutPrefixWidth(_titleEditBuffer, MeasureTitleInputWidth);
+                }
+            }
+
+            bool showCaret = ((int)((Time.realtimeSinceStartup - _titleCaretOrigin) * 2f) & 1) == 0;
+            if (showCaret && _caretTex != null)
+            {
+                float caretX = Mathf.Clamp(Mathf.Round(innerTextRect.x + caretLocalX), innerTextRect.x, innerTextRect.xMax - 2f);
+                GUI.DrawTexture(new Rect(caretX, boxRect.y + 5f, 2f, 17f), _caretTex);
+            }
+
+            if (DrawNotebookButton(saveBtnRect, "✓", _btnActiveStyle))
+            {
+                CommitTitleEdit();
+            }
+
+            if (DrawNotebookButton(cancelBtnRect, "✕", _btnStyle))
+            {
+                CancelTitleEdit(silent: false);
+            }
+        }
+
+        private float MeasureTitleInputWidth(string s)
+        {
+            if (string.IsNullOrEmpty(s) || _titleInputTextStyle == null)
+            {
+                return 0f;
+            }
+
+            _measureGuiContent.text = s;
+            float w = _titleInputTextStyle.CalcSize(_measureGuiContent).x;
+            _measureGuiContent.text = string.Empty;
+            return w;
         }
     }
 }

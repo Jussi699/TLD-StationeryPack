@@ -15,6 +15,9 @@ namespace StationeryPack.Core
         /// <summary>Maximum allowed page capacity of a single notebook.</summary>
         public const int MaxPageCount = 60;
 
+        /// <summary>Maximum character length of a user-assigned custom notebook title.</summary>
+        public const int MaxCustomTitleLength = 40;
+
         /// <summary>Vanilla cured leather single-piece weight in kilograms.</summary>
         public const float DefaultDriedLeatherWeightKg = 0.20f;
 
@@ -123,6 +126,61 @@ namespace StationeryPack.Core
             }
 
             BookmarkedPageIndex = pageIndex;
+            return true;
+        }
+
+        /// <summary>
+        /// Normalizes and truncates a user-supplied notebook title, collapsing control characters and
+        /// repeated whitespace while capping length at <see cref="MaxCustomTitleLength"/>.
+        /// </summary>
+        public static string SanitizeTitle(string? rawTitle)
+        {
+            if (string.IsNullOrWhiteSpace(rawTitle))
+            {
+                return string.Empty;
+            }
+
+            var sb = new System.Text.StringBuilder(Math.Min(rawTitle.Length, MaxCustomTitleLength));
+            bool prevWasSpace = true;
+
+            for (int i = 0; i < rawTitle.Length && sb.Length < MaxCustomTitleLength; i++)
+            {
+                char ch = rawTitle[i];
+                if (ch is '\r' or '\n' or '\t' || char.IsWhiteSpace(ch))
+                {
+                    if (!prevWasSpace)
+                    {
+                        sb.Append(' ');
+                        prevWasSpace = true;
+                    }
+                    continue;
+                }
+
+                if (char.IsControl(ch))
+                {
+                    continue;
+                }
+
+                sb.Append(ch);
+                prevWasSpace = false;
+            }
+
+            return sb.ToString().Trim();
+        }
+
+        /// <summary>
+        /// Assigns a sanitized custom title to this notebook (pass empty/whitespace to restore the default header).
+        /// Returns <c>true</c> if the stored title changed.
+        /// </summary>
+        public bool SetCustomTitle(string? newTitle)
+        {
+            string sanitized = SanitizeTitle(newTitle);
+            if (string.Equals(Title, sanitized, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            Title = sanitized;
             return true;
         }
 

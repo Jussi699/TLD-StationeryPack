@@ -23,6 +23,10 @@ namespace StationeryPack.Data
         [JsonPropertyName("cur")]
         public int CurrentPageIndex { get; set; }
 
+        [JsonPropertyName("title")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public string Title { get; set; } = string.Empty;
+
         [JsonPropertyName("preview")]
         public string Preview { get; set; } = string.Empty;
     }
@@ -190,11 +194,7 @@ namespace StationeryPack.Data
 
         public static NotebookDocument FromDto(NotebookSaveDto dto)
         {
-            string rawTitle = dto.Title ?? string.Empty;
-            if (rawTitle.Length > MaxTitleLength)
-            {
-                rawTitle = rawTitle[..MaxTitleLength];
-            }
+            string cleanTitle = NotebookDocument.SanitizeTitle(dto.Title);
 
             var stubs = new List<float>();
             if (dto.TornSpineStubOffsets != null)
@@ -225,7 +225,7 @@ namespace StationeryPack.Data
             var doc = new NotebookDocument
             {
                 DocumentId = StationerySaveManager.SanitizeEntityId(dto.DocumentId),
-                Title = rawTitle,
+                Title = cleanTitle,
                 TornSpineStubOffsets = stubs,
                 Pages = pages
             };

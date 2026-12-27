@@ -203,6 +203,7 @@ namespace StationeryPack.UI
 
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
+            CancelTitleEdit(silent: true);
             CloseActiveDropdown();
             SetPointerHandCursor(false);
             ResetCanvasDragPartial();
@@ -250,6 +251,7 @@ namespace StationeryPack.UI
             _isTearingPage = false;
             _isSewingPages = false;
             _pendingNativeSewStart = false;
+            CancelTitleEdit(silent: true);
             CloseActiveDropdown();
             _statusMessage = string.Empty;
             CaptureInputLockOnOpen();
@@ -617,6 +619,7 @@ namespace StationeryPack.UI
             }
 
             _tearConfirmDeadline = 0f;
+            CancelTitleEdit(silent: true);
             CloseActiveDropdown();
             ResetCanvasDragPartial();
             _pendingNativeSewStart = true;
@@ -826,6 +829,7 @@ namespace StationeryPack.UI
             }
 
             _tearConfirmDeadline = 0f;
+            CancelTitleEdit(silent: true);
             CloseActiveDropdown();
             ResetCanvasDragPartial();
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
