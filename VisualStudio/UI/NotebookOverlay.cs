@@ -204,6 +204,7 @@ namespace StationeryPack.UI
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             NotebookInventoryBridge.StopAudioLoop(ref _sewAudioId);
             CancelTitleEdit(silent: true);
+            ResetSearchAndJumpStateOnOverlayReset();
             CloseActiveDropdown();
             SetPointerHandCursor(false);
             ResetCanvasDragPartial();
@@ -252,6 +253,7 @@ namespace StationeryPack.UI
             _isSewingPages = false;
             _pendingNativeSewStart = false;
             CancelTitleEdit(silent: true);
+            ResetSearchAndJumpStateOnOverlayReset();
             CloseActiveDropdown();
             _statusMessage = string.Empty;
             CaptureInputLockOnOpen();
@@ -451,6 +453,7 @@ namespace StationeryPack.UI
             else if (!_isTornPageMode && _activeNotebook != null)
             {
                 _saveManager.MarkNotebookDirty(_activeItemGuid, _activeGearInstanceId, _activeNotebook);
+                RefreshSearchMatchesAfterDocumentEdit();
             }
         }
 
@@ -462,6 +465,7 @@ namespace StationeryPack.UI
             }
 
             CloseActiveDropdown();
+            CancelTransientNavigationEditorsOnAction();
             TrimUncommittedClickPaddingPartial();
             ResetCanvasDragPartial();
             _tearConfirmDeadline = 0f;
@@ -504,6 +508,7 @@ namespace StationeryPack.UI
             }
 
             CloseActiveDropdown();
+            CancelTransientNavigationEditorsOnAction();
             TrimUncommittedClickPaddingPartial();
             ResetCanvasDragPartial();
 
@@ -530,6 +535,7 @@ namespace StationeryPack.UI
             }
 
             CloseActiveDropdown();
+            CancelTransientNavigationEditorsOnAction();
             TrimUncommittedClickPaddingPartial();
             ResetCanvasDragPartial();
             _tearConfirmDeadline = 0f;
@@ -620,6 +626,7 @@ namespace StationeryPack.UI
 
             _tearConfirmDeadline = 0f;
             CancelTitleEdit(silent: true);
+            CancelTransientNavigationEditorsOnAction();
             CloseActiveDropdown();
             ResetCanvasDragPartial();
             _pendingNativeSewStart = true;
@@ -830,6 +837,7 @@ namespace StationeryPack.UI
 
             _tearConfirmDeadline = 0f;
             CancelTitleEdit(silent: true);
+            CancelTransientNavigationEditorsOnAction();
             CloseActiveDropdown();
             ResetCanvasDragPartial();
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);

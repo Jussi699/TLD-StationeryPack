@@ -96,9 +96,17 @@ namespace StationeryPack.UI
                     {
                         CancelTitleEdit(silent: false);
                     }
+                    else if (_isEditingPageJump)
+                    {
+                        CancelPageJumpEdit(silent: false);
+                    }
                     else if (IsAnyDropdownOpen)
                     {
                         CloseActiveDropdown();
+                    }
+                    else if (_isSearchBarOpen)
+                    {
+                        CloseSearchBar(silent: false);
                     }
                     else
                     {
@@ -109,16 +117,53 @@ namespace StationeryPack.UI
 
                 if (!IsActionInProgress)
                 {
+                    bool ctrl = ev.control || ev.command;
+                    if (!_isTornPageMode)
+                    {
+                        if (ev.keyCode == KeyCode.F2)
+                        {
+                            BeginTitleEdit();
+                            ev.Use();
+                            return;
+                        }
+
+                        if (ctrl && ev.keyCode == KeyCode.G)
+                        {
+                            BeginPageJumpEdit();
+                            ev.Use();
+                            return;
+                        }
+
+                        if (ctrl && ev.keyCode == KeyCode.F)
+                        {
+                            OpenOrFocusSearchBar();
+                            ev.Use();
+                            return;
+                        }
+
+                        if (_isSearchBarOpen && ev.keyCode == KeyCode.F3)
+                        {
+                            StepSearchMatch(ev.shift ? -1 : 1);
+                            ev.Use();
+                            return;
+                        }
+                    }
+
                     if (_isEditingTitle)
                     {
                         HandleTitleEditKeyDown(ev);
                         return;
                     }
 
-                    if (!_isTornPageMode && ev.keyCode == KeyCode.F2)
+                    if (_isEditingPageJump)
                     {
-                        BeginTitleEdit();
-                        ev.Use();
+                        HandlePageJumpKeyDown(ev);
+                        return;
+                    }
+
+                    if (_isSearchBarOpen && _isSearchInputFocused)
+                    {
+                        HandleSearchKeyDown(ev);
                         return;
                     }
                 }
@@ -141,11 +186,20 @@ namespace StationeryPack.UI
             const float topBarH = FixedTopBarHeight;
             const float statusBarH = 28f;
             const float bottomBarH = 48f;
+            const float searchBarH = 34f;
 
             Rect topBarRect = new(outerRect.x, outerRect.y, outerRect.width, topBarH);
-            Rect statusFooterRect = new(outerRect.x, outerRect.yMax - statusBarH, outerRect.width, statusBarH);
-            Rect bottomBarRect = new(outerRect.x, statusFooterRect.y - bottomBarH - 4f, outerRect.width, bottomBarH);
+            Rect reservedFooterSlot = new(outerRect.x, outerRect.yMax - statusBarH, outerRect.width, statusBarH);
+            Rect bottomBarRect = new(outerRect.x, reservedFooterSlot.y - bottomBarH - 4f, outerRect.width, bottomBarH);
             Rect bodyRect = new(outerRect.x, topBarRect.yMax + 6f, outerRect.width, bottomBarRect.y - topBarRect.yMax - 12f);
+
+            bool showSearchBar = _isSearchBarOpen && !_isTornPageMode && _activeNotebook != null;
+            Rect searchBarRect = showSearchBar
+                ? new Rect(outerRect.x, bottomBarRect.yMax + 4f, outerRect.width, searchBarH)
+                : Rect.zero;
+            Rect statusFooterRect = showSearchBar
+                ? new Rect(outerRect.x, Mathf.Min(sh - statusBarH - 2f, searchBarRect.yMax + 3f), outerRect.width, statusBarH)
+                : reservedFooterSlot;
 
             bool prevEnabled = GUI.enabled;
             if (IsActionInProgress)
@@ -158,10 +212,17 @@ namespace StationeryPack.UI
                 HandleBookmarkRibbonInput(bodyRect, IsTwoPageSpreadActive);
             }
 
+            HandleOutsidePageJumpClick(ev);
+            HandleOutsideSearchFocusClick(ev, searchBarRect);
+
             RenderTopToolbar(topBarRect);
             HandleOutsideTitleEditClick(ev);
             RenderPaperBody(bodyRect);
             RenderBottomBar(bottomBarRect);
+            if (showSearchBar)
+            {
+                RenderSearchBar(searchBarRect, _isRussianUi);
+            }
             RenderBookmarkRibbonTail(bodyRect, IsTwoPageSpreadActive);
             RenderOpenDropdownPopup(outerRect);
 
@@ -398,7 +459,19 @@ namespace StationeryPack.UI
                 {
                     ToggleTwoPageSpread();
                 }
-                leftX += viewW + 10f;
+                leftX += viewW + 6f;
+
+                const float searchBtnW = 30f;
+                GUI.enabled = prevEnabled && _activeNotebook.HasPages;
+                if (DrawIconOnlyButton(
+                        new Rect(leftX, rect.y + 9f, searchBtnW, 30f),
+                        _iconSearchTex,
+                        _isSearchBarOpen ? _btnActiveStyle : _btnStyle))
+                {
+                    ToggleSearchBarFromButton();
+                }
+                GUI.enabled = prevEnabled;
+                leftX += searchBtnW + 8f;
 
                 bool confirmingTear = Time.realtimeSinceStartup <= _tearConfirmDeadline;
                 string tearLabel = NotebookLocalization.TearPageButton(confirmingTear, ru);
@@ -434,14 +507,8 @@ namespace StationeryPack.UI
 
                 GUI.enabled = prevEnabled;
 
-                float infoW = Mathf.Max(60f, rightX - leftX - 8f);
-                string pageText = NotebookSpreadLayout.FormatPageCounterText(
-                    _activeNotebook.PageCount,
-                    _activeNotebook.CurrentPageIndex,
-                    spread,
-                    _activeNotebook.CalculateWeightKg(),
-                    ru);
-                GUI.Label(new Rect(leftX, rect.y + 12f, infoW, 24f), pageText, _pageInfoStyle);
+                float infoW = Mathf.Max(48f, rightX - leftX - 8f);
+                RenderBottomPageCounterOrJumpField(new Rect(leftX, rect.y + 12f, infoW, 24f), spread, ru);
             }
             else
             {
@@ -611,6 +678,7 @@ namespace StationeryPack.UI
             _caretTex ??= MakeSolidTex(new Color(0.54f, 0.29f, 0.09f, 0.96f));
             _eraserRingTex ??= MakeEraserRingTexture(128);
             _handCursorTex ??= MakeHandCursorTexture();
+            EnsureSearchHighlightTextures();
 
             if (_stylesValid && _titleStyle != null)
             {
@@ -1015,6 +1083,7 @@ namespace StationeryPack.UI
             DestroyTex(ref _dropdownBorderTex);
             DestroyTex(ref _selectionOutlineTex);
             DestroyTex(ref _handCursorTex);
+            DisposeSearchHighlightTextures();
             DisposeThemeTextures();
             DisposeCanvasPartial();
             ClearCachedGuiStyles();

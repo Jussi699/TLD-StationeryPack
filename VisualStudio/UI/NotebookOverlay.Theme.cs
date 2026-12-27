@@ -65,6 +65,7 @@ namespace StationeryPack.UI
         private Texture2D? _iconTearPageTex;
         private Texture2D? _iconSinglePageTex;
         private Texture2D? _iconSpreadPagesTex;
+        private Texture2D? _iconSearchTex;
 
         private void EnsureThemeResources()
         {
@@ -192,6 +193,7 @@ namespace StationeryPack.UI
             _iconTearPageTex ??= MakeTearPageIcon();
             _iconSinglePageTex ??= MakePageLayoutIcon(twoPages: false);
             _iconSpreadPagesTex ??= MakePageLayoutIcon(twoPages: true);
+            _iconSearchTex ??= MakeSearchMagnifierIcon();
         }
 
         private void RebuildIconButtonStyles()
@@ -1474,6 +1476,41 @@ namespace StationeryPack.UI
             return BuildGridIcon(rows, c => c == '#' ? page : seam);
         }
 
+        private static Texture2D MakeSearchMagnifierIcon()
+        {
+            Color rim = new(0.92f, 0.94f, 0.96f, 1f);
+            Color glass = new(0.62f, 0.78f, 0.92f, 0.32f);
+            Color glint = new(0.98f, 0.99f, 1.00f, 0.95f);
+            Color handle = new(0.84f, 0.70f, 0.46f, 1f);
+
+            string[] rows =
+            {
+                "              ",
+                "   #####      ",
+                "  ##ggg##     ",
+                " ##gllgg##    ",
+                " ##glggg##    ",
+                " ##ggggg##    ",
+                "  ##ggg##     ",
+                "   #####h     ",
+                "        hh    ",
+                "         hhh  ",
+                "          hhh ",
+                "           hh ",
+                "              ",
+                "              "
+            };
+
+            return BuildGridIcon(rows, c => c switch
+            {
+                '#' => rim,
+                'g' => glass,
+                'l' => glint,
+                'h' => handle,
+                _ => Color.clear
+            });
+        }
+
         private void DisposeThemeTextures()
         {
             DestroyTex(ref _leatherGrainTileTex);
@@ -1531,6 +1568,7 @@ namespace StationeryPack.UI
             DestroyTex(ref _iconTearPageTex);
             DestroyTex(ref _iconSinglePageTex);
             DestroyTex(ref _iconSpreadPagesTex);
+            DestroyTex(ref _iconSearchTex);
         }
     }
 }

@@ -635,6 +635,7 @@ namespace StationeryPack.UI
                 return;
             }
 
+            CancelTransientNavigationEditorsOnAction();
             CloseActiveDropdown();
             ResetCanvasDragPartial();
             _tearConfirmDeadline = 0f;

@@ -304,5 +304,54 @@ namespace StationeryPack.Core
             ru
                 ? "Возвращено стандартное название блокнота."
                 : "Restored default notebook title.";
+
+        public static string PageJumpPlaceholder(int pageCount, bool ru)
+        {
+            int safeMax = Math.Max(1, pageCount);
+            return ru ? $"1..{safeMax}" : $"1..{safeMax}";
+        }
+
+        public static string PageJumpInvalidRangeStatus(int pageCount, bool ru) =>
+            ru
+                ? $"Укажи номер страницы от 1 до {Math.Max(1, pageCount)}."
+                : $"Enter a page number from 1 to {Math.Max(1, pageCount)}.";
+
+        public static string PageJumpedStatus(int oneBasedPage, bool ru) =>
+            ru
+                ? $"Переход на стр. {oneBasedPage}."
+                : $"Jumped to page {oneBasedPage}.";
+
+        public static string SearchLabel(bool ru) =>
+            ru ? "Поиск:" : "Find:";
+
+        public static string SearchPlaceholder(bool ru) =>
+            ru ? "Найти текст (Enter — далее)..." : "Find text (Enter — next)...";
+
+        public static string SearchEmptyHint(bool ru) =>
+            ru ? "Введи слово или фразу" : "Type a word or phrase";
+
+        public static string SearchMatchCounter(
+            int activeOneBased,
+            int totalMatches,
+            int matchOneBasedPage,
+            bool compact,
+            bool ru)
+        {
+            if (totalMatches <= 0)
+            {
+                return ru ? "Ничего не найдено" : "No matches";
+            }
+
+            if (compact)
+            {
+                return ru
+                    ? $"{activeOneBased} / {totalMatches} (с.{matchOneBasedPage})"
+                    : $"{activeOneBased} / {totalMatches} (p.{matchOneBasedPage})";
+            }
+
+            return ru
+                ? $"{activeOneBased} из {totalMatches} (стр. {matchOneBasedPage})"
+                : $"{activeOneBased} of {totalMatches} (pg. {matchOneBasedPage})";
+        }
     }
 }

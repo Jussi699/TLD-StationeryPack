@@ -235,6 +235,10 @@ namespace StationeryPack.UI
             }
 
             bool uploadNow = Event.current != null && Event.current.type == EventType.Repaint;
+            if (!_isTornPageMode && _activeNotebook != null)
+            {
+                RenderPageSearchHighlights(page, _activeNotebook.CurrentPageIndex, textRect, paperLayout);
+            }
             DrawCachedPageText(textRect, paperLayout, _cachedRichMarkup, _cachedActiveChunks, _cachedActiveUsesChunks);
             DrawTextCaretOverlay(page, textRect, paperLayout);
             GUI.DrawTexture(pageRect, _canvasBuffer.GetTexture(uploadIfDirty: uploadNow));
@@ -337,6 +341,7 @@ namespace StationeryPack.UI
             }
 
             bool uploadNow = Event.current != null && Event.current.type == EventType.Repaint;
+            RenderPageSearchHighlights(leftPage, leftPageIndex, leftTextRect, leftLayout);
             if (rightIsActive)
             {
                 DrawCachedPageText(leftTextRect, leftLayout, _cachedInactiveMarkup, _cachedInactiveChunks, _cachedInactiveUsesChunks);
@@ -350,6 +355,7 @@ namespace StationeryPack.UI
 
             if (rightPage != null)
             {
+                RenderPageSearchHighlights(rightPage, rightPageIndex, rightTextRect, rightLayout);
                 if (rightIsActive)
                 {
                     DrawCachedPageText(rightTextRect, rightLayout, _cachedRichMarkup, _cachedActiveChunks, _cachedActiveUsesChunks);
