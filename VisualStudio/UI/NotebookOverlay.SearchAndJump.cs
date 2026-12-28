@@ -546,7 +546,7 @@ namespace StationeryPack.UI
                 return;
             }
 
-            _activeSearchMatchIndex = NotebookSearchHelper.FindNearestMatchIndex(
+            _activeSearchMatchIndex = NotebookSearchHelper.FindBestMatchAfterEdit(
                 _searchMatches,
                 _activeNotebook.CurrentPageIndex,
                 Math.Max(0, _textCursor.CaretIndex - Math.Max(1, _searchQueryBuffer.Length)));
@@ -580,7 +580,7 @@ namespace StationeryPack.UI
 
             if (_activeNotebook.CurrentPageIndex != targetPageIndex && _activeNotebook.GoToPage(targetPageIndex))
             {
-                MarkActiveContentDirty();
+                MarkActiveContentDirty(refreshSearchMatches: false);
                 if (wasAlreadyVisibleInSpread)
                 {
                     OnSpreadFocusChangedPartial();

@@ -1276,7 +1276,7 @@ namespace StationeryPack.UI
                 page.Strokes.Add(_activeStroke);
                 NotebookCanvasBuffer buffer = _dragTargetCanvas ?? GetCanvasBufferForPage(page);
                 buffer.RebuildFromPage(page);
-                MarkActiveContentDirty();
+                MarkActiveContentDirty(refreshSearchMatches: false);
 
                 if (TryResolveActiveWriter(out InventoryToolItem writer, out _) && writer.InstanceId != 0)
                 {

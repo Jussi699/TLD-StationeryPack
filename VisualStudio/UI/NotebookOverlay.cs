@@ -451,7 +451,7 @@ namespace StationeryPack.UI
             return false;
         }
 
-        private void MarkActiveContentDirty()
+        private void MarkActiveContentDirty(bool refreshSearchMatches = true)
         {
             if (_isTornPageMode && _activeTornPage != null)
             {
@@ -460,7 +460,10 @@ namespace StationeryPack.UI
             else if (!_isTornPageMode && _activeNotebook != null)
             {
                 _saveManager.MarkNotebookDirty(_activeItemGuid, _activeGearInstanceId, _activeNotebook);
-                RefreshSearchMatchesAfterDocumentEdit();
+                if (refreshSearchMatches)
+                {
+                    RefreshSearchMatchesAfterDocumentEdit();
+                }
             }
         }
 
@@ -514,7 +517,7 @@ namespace StationeryPack.UI
             _tearConfirmDeadline = 0f;
             if (_activeNotebook.GoToPage(targetPageIndex))
             {
-                MarkActiveContentDirty();
+                MarkActiveContentDirty(refreshSearchMatches: false);
                 OnSpreadFocusChangedPartial();
                 return true;
             }
@@ -543,7 +546,7 @@ namespace StationeryPack.UI
             if (targetPage >= 0 && _activeNotebook.GoToPage(targetPage))
             {
                 _tearConfirmDeadline = 0f;
-                MarkActiveContentDirty();
+                MarkActiveContentDirty(refreshSearchMatches: false);
                 OnPageChangedPartial();
                 NotebookInventoryBridge.PlayPaperTurnSound();
             }
@@ -566,7 +569,7 @@ namespace StationeryPack.UI
             {
                 if (_activeNotebook.ToggleOrMoveBookmarkToCurrentPage(out int placedPage, out _))
                 {
-                    MarkActiveContentDirty();
+                    MarkActiveContentDirty(refreshSearchMatches: false);
                     NotebookInventoryBridge.PlayGuiClick();
                     ShowStatus(NotebookLocalization.BookmarkPlacedStatus(placedPage, _isRussianUi), 2.2f);
                 }
@@ -577,7 +580,7 @@ namespace StationeryPack.UI
             if (targetIdx == _activeNotebook.CurrentPageIndex)
             {
                 _activeNotebook.ClearBookmark();
-                MarkActiveContentDirty();
+                MarkActiveContentDirty(refreshSearchMatches: false);
                 NotebookInventoryBridge.PlayGuiClick();
                 ShowStatus(NotebookLocalization.BookmarkRemovedStatus(_isRussianUi), 2.0f);
                 return;
@@ -595,7 +598,7 @@ namespace StationeryPack.UI
 
             if (_activeNotebook.GoToPage(targetIdx))
             {
-                MarkActiveContentDirty();
+                MarkActiveContentDirty(refreshSearchMatches: false);
                 if (wasAlreadyVisibleInSpread)
                 {
                     OnSpreadFocusChangedPartial();
@@ -623,7 +626,7 @@ namespace StationeryPack.UI
 
             if (_activeNotebook.ToggleOrMoveBookmarkToCurrentPage(out int pageNum, out bool isNowBookmarked))
             {
-                MarkActiveContentDirty();
+                MarkActiveContentDirty(refreshSearchMatches: false);
                 NotebookInventoryBridge.PlayGuiClick();
                 ShowStatus(
                     isNowBookmarked

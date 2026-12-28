@@ -225,5 +225,50 @@ namespace StationeryPack.Core
 
             return (currentMatchIndex + step + matchCount) % matchCount;
         }
+
+        /// <summary>
+        /// Keeps the active match anchored to <paramref name="activePageIndex"/> when editing text on that page
+        /// (preferring the first match at/after <paramref name="approxMatchStartCaret"/>, else the last match on
+        /// the same page), falling back to <see cref="FindNearestMatchIndex"/> only if the page has no matches left.
+        /// </summary>
+        public static int FindBestMatchAfterEdit(
+            IReadOnlyList<NotebookSearchMatch>? matches,
+            int activePageIndex,
+            int approxMatchStartCaret)
+        {
+            if (matches == null || matches.Count == 0)
+            {
+                return -1;
+            }
+
+            int lastOnActivePage = -1;
+            for (int i = 0; i < matches.Count; i++)
+            {
+                NotebookSearchMatch m = matches[i];
+                if (m.PageIndex < activePageIndex)
+                {
+                    continue;
+                }
+
+                if (m.PageIndex > activePageIndex)
+                {
+                    break;
+                }
+
+                if (m.CaretIndex >= approxMatchStartCaret)
+                {
+                    return i;
+                }
+
+                lastOnActivePage = i;
+            }
+
+            if (lastOnActivePage >= 0)
+            {
+                return lastOnActivePage;
+            }
+
+            return FindNearestMatchIndex(matches, activePageIndex, approxMatchStartCaret);
+        }
     }
 }

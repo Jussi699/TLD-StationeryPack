@@ -694,7 +694,7 @@ namespace StationeryPack.UI
                 bool changed = _activeNotebook.SetCustomTitle(_titleEditBuffer);
                 if (changed)
                 {
-                    MarkActiveContentDirty();
+                    MarkActiveContentDirty(refreshSearchMatches: false);
                 }
 
                 NotebookInventoryBridge.PlayGuiClick();
