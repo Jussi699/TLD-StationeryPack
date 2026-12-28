@@ -74,7 +74,7 @@ namespace StationeryPack
                 sceneName.Contains("MainMenu", StringComparison.OrdinalIgnoreCase))
             {
                 Overlay?.Close();
-                SaveMgr?.ReloadActiveSlotFromDisk();
+                SaveMgr?.CloseActiveSlot();
                 return;
             }
 

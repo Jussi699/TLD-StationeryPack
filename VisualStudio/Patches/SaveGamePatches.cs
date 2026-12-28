@@ -112,7 +112,16 @@ namespace StationeryPack.Patches
                         ModMain.Overlay.Close();
                     }
 
-                    ModMain.SaveMgr.LoadSlotFromDisk(__0);
+                    string sanitized = Data.StationerySaveManager.SanitizeSlotName(__0);
+                    if (!ModMain.SaveMgr.HasBoundSaveSlot ||
+                        string.Equals(ModMain.SaveMgr.ActiveSlot, sanitized, StringComparison.Ordinal))
+                    {
+                        ModMain.SaveMgr.EnsureActiveSlotForSave(__0);
+                    }
+                    else
+                    {
+                        ModMain.SaveMgr.LoadSlotFromDisk(__0);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -171,7 +180,10 @@ namespace StationeryPack.Patches
                         SyncActiveSlotIfAvailable();
                     }
 
-                    ModMain.SaveMgr.CommitActiveSlot();
+                    if (ModMain.SaveMgr.HasBoundSaveSlot)
+                    {
+                        ModMain.SaveMgr.CommitActiveSlot();
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -224,7 +236,10 @@ namespace StationeryPack.Patches
                         ModMain.SaveMgr.EnsureActiveSlotForSave(slotName);
                     }
 
-                    ModMain.SaveMgr.CommitActiveSlot();
+                    if (ModMain.SaveMgr.HasBoundSaveSlot)
+                    {
+                        ModMain.SaveMgr.CommitActiveSlot();
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -238,26 +253,25 @@ namespace StationeryPack.Patches
         {
             private static IEnumerable<MethodBase> TargetMethods()
             {
-                MethodInfo? exitMethod = typeof(GameManager).GetMethod(
+                string[] menuMethodNames =
+                {
                     nameof(GameManager.DoExitToMainMenu),
-                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
-                    binder: null,
-                    types: Type.EmptyTypes,
-                    modifiers: null);
-                if (exitMethod != null)
-                {
-                    yield return exitMethod;
-                }
-
-                MethodInfo? loadMenuMethod = typeof(GameManager).GetMethod(
                     nameof(GameManager.LoadMainMenu),
-                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
-                    binder: null,
-                    types: Type.EmptyTypes,
-                    modifiers: null);
-                if (loadMenuMethod != null)
+                    "AsyncLoadMainMenu"
+                };
+
+                foreach (string methodName in menuMethodNames)
                 {
-                    yield return loadMenuMethod;
+                    MethodInfo? method = typeof(GameManager).GetMethod(
+                        methodName,
+                        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                        binder: null,
+                        types: Type.EmptyTypes,
+                        modifiers: null);
+                    if (method != null)
+                    {
+                        yield return method;
+                    }
                 }
             }
 
@@ -270,7 +284,7 @@ namespace StationeryPack.Patches
                         ModMain.Overlay.Close();
                     }
 
-                    ModMain.SaveMgr?.ReloadActiveSlotFromDisk();
+                    ModMain.SaveMgr?.CloseActiveSlot();
                 }
                 catch (Exception ex)
                 {

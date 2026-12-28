@@ -130,6 +130,7 @@ namespace StationeryPack.Data
                 if (string.Equals(_activeSlot, normalized, StringComparison.Ordinal) &&
                     (_notebooksByGuid.Count > 0 || _notebooksByInstance.Count > 0 ||
                      _tornPagesByGuid.Count > 0 || _tornPagesByInstance.Count > 0 ||
+                     _spawnedScenes.Count > 0 ||
                      File.Exists(GetIndexFilePath(normalized))))
                 {
                     return;
@@ -152,6 +153,7 @@ namespace StationeryPack.Data
             {
                 string normalized = SanitizeSlotName(saveSlotName);
                 if (string.Equals(normalized, FallbackSlotName, StringComparison.Ordinal) ||
+                    IsTransientSlotNameCore(normalized) ||
                     string.Equals(_activeSlot, normalized, StringComparison.Ordinal))
                 {
                     return;
@@ -177,7 +179,21 @@ namespace StationeryPack.Data
         }
 
         /// <summary>
-        /// Discards uncommitted in-memory edits (e.g. when player dies or quits to Main Menu without saving)
+        /// Closes the active save slot on exit to Main Menu, discarding uncommitted session edits
+        /// and resetting <see cref="ActiveSlot"/> to unbound so a subsequent new game or loaded save
+        /// in the same session binds cleanly without cross-slot leakage.
+        /// </summary>
+        public void CloseActiveSlot()
+        {
+            lock (_syncRoot)
+            {
+                _activeSlot = FallbackSlotName;
+                ClearInMemoryState();
+            }
+        }
+
+        /// <summary>
+        /// Discards uncommitted in-memory edits (e.g. when player dies or reloads checkpoint without saving)
         /// and reloads <c>index.json</c> from disk.
         /// </summary>
         public void ReloadActiveSlotFromDisk()
@@ -765,6 +781,7 @@ namespace StationeryPack.Data
                 string slot = SanitizeSlotName(saveSlotName);
                 if (string.Equals(_activeSlot, slot, StringComparison.Ordinal))
                 {
+                    _activeSlot = FallbackSlotName;
                     ClearInMemoryState();
                 }
 
@@ -848,6 +865,10 @@ namespace StationeryPack.Data
 
             return IsReservedWindowsDeviceName(cleaned) ? "id_" + cleaned : cleaned;
         }
+
+        private static bool IsTransientSlotNameCore(string slotName) =>
+            string.Equals(slotName, "autosave", StringComparison.OrdinalIgnoreCase) ||
+            slotName.StartsWith("quicksave", StringComparison.OrdinalIgnoreCase);
 
         private static bool IsReservedWindowsDeviceName(string name)
         {
