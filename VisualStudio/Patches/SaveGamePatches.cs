@@ -1,14 +1,51 @@
 namespace StationeryPack.Patches
 {
     /// <summary>
-    /// Synchronizes <see cref="Data.StationerySaveManager"/> lifecycle with TLD save-slot selection,
-    /// reload/restore rollback, atomic save commits, and slot deletion.
+    /// Synchronizes <see cref="Data.StationerySaveManager"/> lifecycle with TLD save-slot creation,
+    /// Main Menu save loading, disk save commits (<c>WriteSlotToDisk</c> / <c>SaveGame</c>),
+    /// Main Menu exit rollbacks, and slot deletion — without wiping in-memory state during door or
+    /// region scene transitions.
     /// </summary>
     internal static class SaveGamePatches
     {
+        internal static bool IsTransientSlotName(string? slotName)
+        {
+            if (string.IsNullOrWhiteSpace(slotName))
+            {
+                return true;
+            }
+
+            try
+            {
+                string? autosave = SaveGameSlots.AUTOSAVE_SLOT_NAME;
+                if (!string.IsNullOrEmpty(autosave) &&
+                    string.Equals(slotName, autosave, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                string? quicksavePrefix = SaveGameSlots.QUICKSAVE_SLOT_PREFIX;
+                if (!string.IsNullOrEmpty(quicksavePrefix) &&
+                    slotName.StartsWith(quicksavePrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                if (string.Equals(slotName, "autosave", StringComparison.OrdinalIgnoreCase) ||
+                    slotName.StartsWith("quicksave", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         internal static void SyncActiveSlotIfAvailable()
         {
-            if (ModMain.SaveMgr == null)
+            if (ModMain.SaveMgr == null || ModMain.SaveMgr.HasBoundSaveSlot)
             {
                 return;
             }
@@ -16,7 +53,7 @@ namespace StationeryPack.Patches
             try
             {
                 string? current = SaveGameSystem.m_CurrentSaveName;
-                if (!string.IsNullOrWhiteSpace(current))
+                if (!IsTransientSlotName(current))
                 {
                     ModMain.SaveMgr.EnsureActiveSlotForSave(current);
                 }
@@ -27,41 +64,26 @@ namespace StationeryPack.Patches
             }
         }
 
-        [HarmonyPatch]
-        internal static class SaveGameSystem_SetCurrentSaveInfo_Patch
+        private static void HandleExplicitSlotLoadFromDisk(string? slotName)
         {
-            private static IEnumerable<MethodBase> TargetMethods()
+            if (IsTransientSlotName(slotName) || ModMain.SaveMgr == null)
             {
-                foreach (MethodInfo m in typeof(SaveGameSystem).GetMethods(BindingFlags.Public | BindingFlags.Static))
-                {
-                    if (m.Name == nameof(SaveGameSystem.SetCurrentSaveInfo))
-                    {
-                        yield return m;
-                    }
-                }
+                return;
             }
 
-            public static void Postfix()
+            try
             {
-                try
+                if (ModMain.Overlay is { IsOpen: true })
                 {
-                    string? current = SaveGameSystem.m_CurrentSaveName;
-                    if (!string.IsNullOrWhiteSpace(current))
-                    {
-                        ModMain.SaveMgr?.SwitchSaveSlot(current);
-                    }
+                    ModMain.Overlay.Close();
                 }
-                catch (Exception ex)
-                {
-                    MelonLogger.Warning($"[{BuildInfo.Name}] SetCurrentSaveInfo hook error: {ex.Message}");
-                }
-            }
-        }
 
-        [HarmonyPatch(typeof(SaveGameSystem), nameof(SaveGameSystem.GenerateNewSaveName))]
-        internal static class SaveGameSystem_GenerateNewSaveName_Patch
-        {
-            public static void Postfix() => SyncActiveSlotIfAvailable();
+                ModMain.SaveMgr.LoadSlotFromDisk(slotName);
+            }
+            catch (Exception ex)
+            {
+                MelonLogger.Warning($"[{BuildInfo.Name}] LoadSaveGameSlot hook error: {ex.Message}");
+            }
         }
 
         private static MethodInfo? FindStaticStringMethod(Type type, string methodName) =>
@@ -72,30 +94,13 @@ namespace StationeryPack.Patches
                 types: new[] { typeof(string) },
                 modifiers: null);
 
-        [HarmonyPatch]
-        internal static class SaveGameSystem_RestoreSlot_Patch
+        [HarmonyPatch(typeof(SaveGameSlots), nameof(SaveGameSlots.CreateSlot),
+            new[] { typeof(string), typeof(SaveSlotType), typeof(uint), typeof(Episode) })]
+        internal static class SaveGameSlots_CreateSlot_Patch
         {
-            private static IEnumerable<MethodBase> TargetMethods()
-            {
-                MethodBase?[] candidates =
-                {
-                    FindStaticStringMethod(typeof(SaveGameSystem), "RestoreGlobalData"),
-                    FindStaticStringMethod(typeof(SaveGameSystem), nameof(SaveGameSystem.RestoreGame)),
-                    FindStaticStringMethod(typeof(SaveGameSystem), "ConfigureRestoreFromSlot")
-                };
-
-                foreach (MethodBase? method in candidates)
-                {
-                    if (method != null)
-                    {
-                        yield return method;
-                    }
-                }
-            }
-
             public static void Prefix(string __0)
             {
-                if (string.IsNullOrWhiteSpace(__0) || ModMain.SaveMgr == null)
+                if (IsTransientSlotName(__0) || ModMain.SaveMgr == null)
                 {
                     return;
                 }
@@ -107,13 +112,70 @@ namespace StationeryPack.Patches
                         ModMain.Overlay.Close();
                     }
 
-                    // Discard uncommitted session edits and reload committed index.json from disk
-                    ModMain.SaveMgr.SwitchSaveSlot(__0);
-                    ModMain.SaveMgr.ReloadActiveSlotFromDisk();
+                    ModMain.SaveMgr.LoadSlotFromDisk(__0);
                 }
                 catch (Exception ex)
                 {
-                    MelonLogger.Warning($"[{BuildInfo.Name}] RestoreSlot hook error: {ex.Message}");
+                    MelonLogger.Warning($"[{BuildInfo.Name}] CreateSlot hook error: {ex.Message}");
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(SaveGameSystem), nameof(SaveGameSystem.GenerateNewSaveName))]
+        internal static class SaveGameSystem_GenerateNewSaveName_Patch
+        {
+            public static void Postfix() => SyncActiveSlotIfAvailable();
+        }
+
+        [HarmonyPatch(typeof(GameManager), nameof(GameManager.LoadSaveGameSlot),
+            new[] { typeof(string), typeof(int) })]
+        internal static class GameManager_LoadSaveGameSlot_ByName_Patch
+        {
+            public static void Prefix(string __0) => HandleExplicitSlotLoadFromDisk(__0);
+        }
+
+        [HarmonyPatch(typeof(GameManager), nameof(GameManager.LoadSaveGameSlot),
+            new[] { typeof(SaveSlotInfo) })]
+        internal static class GameManager_LoadSaveGameSlot_ByInfo_Patch
+        {
+            public static void Prefix(SaveSlotInfo? __0) =>
+                HandleExplicitSlotLoadFromDisk(__0?.m_SaveSlotName);
+        }
+
+        [HarmonyPatch]
+        internal static class SaveGameSlots_WriteSlotToDisk_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                foreach (MethodInfo m in typeof(SaveGameSlots).GetMethods(
+                             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
+                {
+                    if (m.Name == nameof(SaveGameSlots.WriteSlotToDisk))
+                    {
+                        yield return m;
+                    }
+                }
+            }
+
+            public static void Postfix()
+            {
+                if (ModMain.SaveMgr == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    if (!ModMain.SaveMgr.HasBoundSaveSlot)
+                    {
+                        SyncActiveSlotIfAvailable();
+                    }
+
+                    ModMain.SaveMgr.CommitActiveSlot();
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Error($"[{BuildInfo.Name}] WriteSlotToDisk commit hook error: {ex.Message}");
                 }
             }
         }
@@ -138,7 +200,7 @@ namespace StationeryPack.Patches
                 }
             }
 
-            public static void Postfix(MethodBase __originalMethod, object?[]? __args)
+            public static void Postfix(object?[]? __args)
             {
                 if (ModMain.SaveMgr == null)
                 {
@@ -157,17 +219,62 @@ namespace StationeryPack.Patches
                         slotName = SaveGameSystem.m_CurrentSaveName;
                     }
 
-                    if (!string.IsNullOrWhiteSpace(slotName))
+                    if (!IsTransientSlotName(slotName))
                     {
                         ModMain.SaveMgr.EnsureActiveSlotForSave(slotName);
                     }
 
-                    _ = __originalMethod;
                     ModMain.SaveMgr.CommitActiveSlot();
                 }
                 catch (Exception ex)
                 {
                     MelonLogger.Error($"[{BuildInfo.Name}] SaveGame commit hook error: {ex.Message}");
+                }
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class GameManager_ExitToMainMenu_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                MethodInfo? exitMethod = typeof(GameManager).GetMethod(
+                    nameof(GameManager.DoExitToMainMenu),
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                    binder: null,
+                    types: Type.EmptyTypes,
+                    modifiers: null);
+                if (exitMethod != null)
+                {
+                    yield return exitMethod;
+                }
+
+                MethodInfo? loadMenuMethod = typeof(GameManager).GetMethod(
+                    nameof(GameManager.LoadMainMenu),
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                    binder: null,
+                    types: Type.EmptyTypes,
+                    modifiers: null);
+                if (loadMenuMethod != null)
+                {
+                    yield return loadMenuMethod;
+                }
+            }
+
+            public static void Postfix()
+            {
+                try
+                {
+                    if (ModMain.Overlay is { IsOpen: true })
+                    {
+                        ModMain.Overlay.Close();
+                    }
+
+                    ModMain.SaveMgr?.ReloadActiveSlotFromDisk();
+                }
+                catch (Exception ex)
+                {
+                    MelonLogger.Warning($"[{BuildInfo.Name}] ExitToMainMenu hook error: {ex.Message}");
                 }
             }
         }
@@ -194,7 +301,7 @@ namespace StationeryPack.Patches
 
             public static void Postfix(string __0)
             {
-                if (string.IsNullOrWhiteSpace(__0) || ModMain.SaveMgr == null)
+                if (IsTransientSlotName(__0) || ModMain.SaveMgr == null)
                 {
                     return;
                 }

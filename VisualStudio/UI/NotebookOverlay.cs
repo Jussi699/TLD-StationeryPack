@@ -62,6 +62,9 @@ namespace StationeryPack.UI
         private const float ScissorsSewDurationSeconds = 1.4f;
         private string _statusMessage = string.Empty;
         private float _statusExpireTime;
+        private int _cachedSurvivalDay = 1;
+        private string _cachedDayStampButtonLabel = string.Empty;
+        private bool _pendingSurvivalStampInsert;
 
         private bool IsActionInProgress => _isTearingPage || _isSewingPages;
 
@@ -216,6 +219,7 @@ namespace StationeryPack.UI
             _isTearingPage = false;
             _isSewingPages = false;
             _pendingNativeSewStart = false;
+            _pendingSurvivalStampInsert = false;
             _activeNotebook = null;
             _activeTornPage = null;
             _activeItemGuid = string.Empty;
@@ -252,6 +256,7 @@ namespace StationeryPack.UI
             _isTearingPage = false;
             _isSewingPages = false;
             _pendingNativeSewStart = false;
+            _pendingSurvivalStampInsert = false;
             CancelTitleEdit(silent: true);
             ResetSearchAndJumpStateOnOverlayReset();
             CloseActiveDropdown();
@@ -271,6 +276,8 @@ namespace StationeryPack.UI
 
             _nextInventoryScanTime = Time.realtimeSinceStartup + 0.5f;
             _isRussianUi = Patches.InventoryNotebookPatches.IsRussianLanguage();
+            _cachedSurvivalDay = NotebookInventoryBridge.GetCurrentSurvivalDayNumber();
+            _cachedDayStampButtonLabel = NotebookLocalization.DayStampButtonLabel(_cachedSurvivalDay, _isRussianUi);
             _inventoryTools.Clear();
             _inventoryTools.AddRange(NotebookInventoryBridge.CaptureInventoryTools(out _hasPaperStackInInv, out _hasSewingKitInInv));
             RebuildCachedToolLists();
@@ -455,6 +462,21 @@ namespace StationeryPack.UI
                 _saveManager.MarkNotebookDirty(_activeItemGuid, _activeGearInstanceId, _activeNotebook);
                 RefreshSearchMatchesAfterDocumentEdit();
             }
+        }
+
+        private void RequestSurvivalStampInsert()
+        {
+            if (IsActionInProgress || ActivePage == null)
+            {
+                return;
+            }
+
+            CancelTitleEdit(silent: true);
+            CancelTransientNavigationEditorsOnAction();
+            CloseActiveDropdown();
+            ResetCanvasDragPartial();
+            _tearConfirmDeadline = 0f;
+            _pendingSurvivalStampInsert = true;
         }
 
         private void ToggleTwoPageSpread()

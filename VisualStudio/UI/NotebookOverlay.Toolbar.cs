@@ -153,7 +153,28 @@ namespace StationeryPack.UI
             }
             else
             {
-                RenderWritingToolRow(startX, row2Y, availableWidth);
+                float toolsWidth = availableWidth;
+                if (_activeTool == NotebookEditTool.WriteText)
+                {
+                    string stampLabel = !string.IsNullOrEmpty(_cachedDayStampButtonLabel)
+                        ? _cachedDayStampButtonLabel
+                        : NotebookLocalization.DayStampButtonLabel(_cachedSurvivalDay, ru);
+                    float stampW = MeasureButtonWidth(stampLabel, 78f, hasIcon: _iconDayStampTex != null);
+                    Rect stampRect = new(rect.xMax - 14f - stampW, row2Y, stampW, 28f);
+                    if (DrawNotebookButton(stampRect, stampLabel, _btnStyle, _iconDayStampTex))
+                    {
+                        RequestSurvivalStampInsert();
+                    }
+
+                    if (_toolbarDividerTex != null)
+                    {
+                        GUI.DrawTexture(new Rect(stampRect.x - 7f, row2Y + 3f, 1f, 22f), _toolbarDividerTex);
+                    }
+
+                    toolsWidth = Mathf.Max(120f, stampRect.x - 13f - startX);
+                }
+
+                RenderWritingToolRow(startX, row2Y, toolsWidth);
             }
         }
 

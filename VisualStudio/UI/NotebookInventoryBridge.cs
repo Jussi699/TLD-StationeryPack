@@ -589,6 +589,90 @@ namespace StationeryPack.UI
         public static string GetFriendlyToolLabel(string gearName, bool isRussian = true) =>
             NotebookLocalization.FriendlyToolLabel(gearName, isRussian);
 
+        public static int GetCurrentSurvivalDayNumber()
+        {
+            try
+            {
+                TimeOfDay? tod = GameManager.GetTimeOfDayComponent();
+                if (tod != null)
+                {
+                    return Math.Max(1, tod.GetDayNumber());
+                }
+            }
+            catch
+            {
+                // Fallback to Day 1 outside active sandbox
+            }
+
+            return 1;
+        }
+
+        public static void GetCurrentSurvivalDayAndLocation(
+            out int dayNumber,
+            out string locationName,
+            out string fallbackRegionName)
+        {
+            dayNumber = GetCurrentSurvivalDayNumber();
+            locationName = string.Empty;
+            fallbackRegionName = string.Empty;
+
+            try
+            {
+                string? activeScene = GameManager.m_ActiveScene;
+                if (string.IsNullOrWhiteSpace(activeScene))
+                {
+                    return;
+                }
+
+                try
+                {
+                    string? sceneDisplay = InterfaceManager.GetNameForScene(activeScene);
+                    locationName = NotebookLocalization.CleanResolvedLocationName(sceneDisplay, activeScene);
+                }
+                catch
+                {
+                    // Ignore missing scene mapping entry
+                }
+
+                try
+                {
+                    string? regionKey = InterfaceManager.GetRegionForScene(activeScene);
+                    if (!string.IsNullOrWhiteSpace(regionKey))
+                    {
+                        string? regionDisplay = InterfaceManager.GetNameForScene(regionKey);
+                        fallbackRegionName = NotebookLocalization.CleanResolvedLocationName(regionDisplay, regionKey);
+
+                        if (string.IsNullOrEmpty(fallbackRegionName))
+                        {
+                            string? localizedDirect = Localization.Get(regionKey);
+                            fallbackRegionName = NotebookLocalization.CleanResolvedLocationName(localizedDirect, regionKey);
+                        }
+
+                        if (string.IsNullOrEmpty(fallbackRegionName) &&
+                            !regionKey.StartsWith("GAMEPLAY_", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string locKey = "GAMEPLAY_" + regionKey;
+                            string? localizedPrefixed = Localization.Get(locKey);
+                            fallbackRegionName = NotebookLocalization.CleanResolvedLocationName(localizedPrefixed, locKey);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore missing parent region mapping
+                }
+
+                if (string.IsNullOrEmpty(locationName) && !string.IsNullOrEmpty(fallbackRegionName))
+                {
+                    locationName = fallbackRegionName;
+                }
+            }
+            catch
+            {
+                // Safe no-op if active scene state is unavailable
+            }
+        }
+
         public static void PlayNotebookOpenSound() => PlayUiSound("Play_GUIJournalOpen");
 
         public static void PlayNotebookCloseSound() => PlayUiSound("Play_GUIJournalClose");

@@ -17,6 +17,8 @@ namespace StationeryPack
 
         internal static NotebookOverlay? Overlay { get; private set; }
 
+        internal static bool IsSceneTransitioning { get; private set; }
+
         /// <inheritdoc/>
         public override void OnInitializeMelon()
         {
@@ -66,6 +68,8 @@ namespace StationeryPack
         /// <inheritdoc/>
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
         {
+            IsSceneTransitioning = false;
+
             if (!string.IsNullOrEmpty(sceneName) &&
                 sceneName.Contains("MainMenu", StringComparison.OrdinalIgnoreCase))
             {
@@ -80,6 +84,14 @@ namespace StationeryPack
         /// <inheritdoc/>
         public override void OnSceneWasUnloaded(int buildIndex, string sceneName)
         {
+            if (!string.IsNullOrEmpty(sceneName) &&
+                !sceneName.Contains("MainMenu", StringComparison.OrdinalIgnoreCase) &&
+                !sceneName.Contains("Boot", StringComparison.OrdinalIgnoreCase) &&
+                !sceneName.Contains("Empty", StringComparison.OrdinalIgnoreCase))
+            {
+                IsSceneTransitioning = true;
+            }
+
             Overlay?.OnSceneUnloaded();
         }
 

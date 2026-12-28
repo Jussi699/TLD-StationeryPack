@@ -219,6 +219,11 @@ namespace StationeryPack.UI
 
             if (!IsActionInProgress && !IsAnyDropdownOpen)
             {
+                if (_pendingSurvivalStampInsert)
+                {
+                    _pendingSurvivalStampInsert = false;
+                    InsertSurvivalDayAndLocationStamp(page, paperLayout);
+                }
                 HandlePageKeyboardEvents(page, paperLayout, _canvasBuffer);
                 HandlePageMouseEvents(page, pageRect, textRect, paperLayout, _canvasBuffer);
             }
@@ -293,6 +298,11 @@ namespace StationeryPack.UI
 
             if (!IsActionInProgress && !IsAnyDropdownOpen)
             {
+                if (_pendingSurvivalStampInsert)
+                {
+                    _pendingSurvivalStampInsert = false;
+                    InsertSurvivalDayAndLocationStamp(activePage, activeLayout);
+                }
                 HandlePageKeyboardEvents(activePage, activeLayout, activeBuffer);
                 HandleSpreadMouseEvents(
                     leftPage, leftPageIndex, leftPageRect, leftTextRect, leftLayout,
@@ -931,6 +941,96 @@ namespace StationeryPack.UI
             {
                 ShowStatus(NotebookLocalization.LineRightMarginReachedStatus(_isRussianUi), 1.5f);
             }
+        }
+
+        private void InsertSurvivalDayAndLocationStamp(NotebookPageContent page, in RuledPaperLayout paperLayout)
+        {
+            if (!TryResolveActiveWriter(out _, out _))
+            {
+                NotebookInventoryBridge.PlayGuiError();
+                ShowStatus(NotebookLocalization.NeedWriterToTypeStatus(_isRussianUi));
+                return;
+            }
+
+            if (_activeTool != NotebookEditTool.WriteText)
+            {
+                ResetCanvasDragPartial();
+                _activeTool = NotebookEditTool.WriteText;
+            }
+
+            page.TrimTrailingErasedPlaceholders();
+            _textCursor.ClampToVisibleLines(page, paperLayout.VisibleLineCount);
+
+            NotebookInventoryBridge.GetCurrentSurvivalDayAndLocation(
+                out int dayNumber,
+                out string locationName,
+                out string fallbackRegionName);
+            _cachedSurvivalDay = dayNumber;
+            _cachedDayStampButtonLabel = NotebookLocalization.DayStampButtonLabel(dayNumber, _isRussianUi);
+
+            List<string> candidates = NotebookLocalization.BuildSurvivalStampCandidates(
+                dayNumber,
+                locationName,
+                fallbackRegionName,
+                _isRussianUi);
+
+            string plain = page.GetPlainText();
+            string layoutText = page.GetLayoutText();
+            int safeCaret = Math.Clamp(_textCursor.CaretIndex, 0, plain.Length);
+            NotebookPageBounds.GetLineBoundsAt(plain, safeCaret, out int lineStart, out int lineEnd);
+
+            string linePrefixPlain = plain[lineStart..safeCaret];
+            bool hasLetterOrDigitBeforeCaret = false;
+            for (int i = 0; i < linePrefixPlain.Length; i++)
+            {
+                if (char.IsLetterOrDigit(linePrefixPlain[i]))
+                {
+                    hasLetterOrDigitBeforeCaret = true;
+                    break;
+                }
+            }
+
+            float maxLineWidth = Mathf.Max(20f, paperLayout.TextWidth - _cachedCaretReserveWidth);
+            string chosenStamp = candidates[^1];
+
+            if (hasLetterOrDigitBeforeCaret)
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    if (NotebookPageBounds.MeasureLayoutPrefixWidth(candidates[i], MeasurePlainLineWidth) <= maxLineWidth)
+                    {
+                        chosenStamp = candidates[i];
+                        break;
+                    }
+                }
+
+                NotebookInventoryBridge.PlayGuiClick();
+                TryInsertTypedString(page, "\n" + chosenStamp, paperLayout);
+                return;
+            }
+
+            int safeLayoutStart = Math.Min(lineStart, layoutText.Length);
+            int safeLayoutCaret = Math.Min(safeCaret, layoutText.Length);
+            string prefixLayout = layoutText[safeLayoutStart..safeLayoutCaret];
+            string suffixPlain = plain[safeCaret..lineEnd];
+            float suffixWidth = string.IsNullOrWhiteSpace(suffixPlain)
+                ? 0f
+                : NotebookPageBounds.MeasureLayoutPrefixWidth(suffixPlain, MeasurePlainLineWidth);
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                float candidateW = NotebookPageBounds.MeasureLayoutPrefixWidth(
+                    prefixLayout + candidates[i],
+                    MeasurePlainLineWidth) + suffixWidth;
+                if (candidateW <= maxLineWidth)
+                {
+                    chosenStamp = candidates[i];
+                    break;
+                }
+            }
+
+            NotebookInventoryBridge.PlayGuiClick();
+            TryInsertTypedString(page, chosenStamp, paperLayout);
         }
 
         private void PlaceCaretAtMousePosition(

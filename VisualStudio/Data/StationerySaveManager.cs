@@ -18,6 +18,17 @@ namespace StationeryPack.Data
             WriteIndented = false
         };
 
+        private readonly record struct PendingDestroyedNotebook(
+            NotebookIndexEntry Entry,
+            NotebookDocument? LoadedDocument,
+            bool WasDirty);
+
+        private readonly record struct PendingDestroyedTornPage(
+            TornPageIndexEntry Entry,
+            NotebookPageContent? LoadedPage,
+            bool WasDirty);
+
+        private readonly object _syncRoot = new();
         private readonly string _baseDirectory;
         private readonly string _normalizedBasePrefix;
         private readonly Dictionary<string, NotebookIndexEntry> _notebooksByGuid = new(StringComparer.Ordinal);
@@ -30,6 +41,8 @@ namespace StationeryPack.Data
         private readonly HashSet<string> _dirtyTornPageIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _pendingDeletedNotebookIds = new(StringComparer.Ordinal);
         private readonly HashSet<string> _pendingDeletedPageIds = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, PendingDestroyedNotebook> _pendingDestroyedNotebooksByGuid = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, PendingDestroyedTornPage> _pendingDestroyedTornPagesByGuid = new(StringComparer.Ordinal);
         private readonly HashSet<string> _spawnedScenes = new(StringComparer.OrdinalIgnoreCase);
 
         private string _activeSlot = FallbackSlotName;
@@ -55,12 +68,55 @@ namespace StationeryPack.Data
 
         public string BaseDirectory => _baseDirectory;
 
-        public string ActiveSlot => _activeSlot;
+        public string ActiveSlot
+        {
+            get
+            {
+                lock (_syncRoot)
+                {
+                    return _activeSlot;
+                }
+            }
+        }
+
+        public bool HasBoundSaveSlot
+        {
+            get
+            {
+                lock (_syncRoot)
+                {
+                    return !string.Equals(_activeSlot, FallbackSlotName, StringComparison.Ordinal);
+                }
+            }
+        }
 
         /// <summary>
         /// Total number of runtime <c>m_InstanceID</c> entries currently cached across notebooks and torn pages.
         /// </summary>
-        public int TrackedInstanceBindingCount => _notebooksByInstance.Count + _tornPagesByInstance.Count;
+        public int TrackedInstanceBindingCount
+        {
+            get
+            {
+                lock (_syncRoot)
+                {
+                    return _notebooksByInstance.Count + _tornPagesByInstance.Count;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Explicitly binds <paramref name="saveSlotName"/> and reloads its committed <c>index.json</c> from disk,
+        /// discarding any uncommitted in-memory state from a prior session (used when loading/creating a slot from Main Menu).
+        /// </summary>
+        public void LoadSlotFromDisk(string? saveSlotName)
+        {
+            lock (_syncRoot)
+            {
+                string normalized = SanitizeSlotName(saveSlotName);
+                _activeSlot = normalized;
+                ReloadActiveSlotFromDiskCore();
+            }
+        }
 
         /// <summary>
         /// Switches to the specified save slot, clearing uncommitted session state from any prior slot
@@ -68,51 +124,71 @@ namespace StationeryPack.Data
         /// </summary>
         public void SwitchSaveSlot(string? saveSlotName)
         {
-            string normalized = SanitizeSlotName(saveSlotName);
-            if (string.Equals(_activeSlot, normalized, StringComparison.Ordinal) &&
-                (_notebooksByGuid.Count > 0 || _notebooksByInstance.Count > 0 ||
-                 _tornPagesByGuid.Count > 0 || _tornPagesByInstance.Count > 0 ||
-                 File.Exists(GetIndexFilePath(normalized))))
+            lock (_syncRoot)
             {
-                return;
-            }
+                string normalized = SanitizeSlotName(saveSlotName);
+                if (string.Equals(_activeSlot, normalized, StringComparison.Ordinal) &&
+                    (_notebooksByGuid.Count > 0 || _notebooksByInstance.Count > 0 ||
+                     _tornPagesByGuid.Count > 0 || _tornPagesByInstance.Count > 0 ||
+                     File.Exists(GetIndexFilePath(normalized))))
+                {
+                    return;
+                }
 
-            _activeSlot = normalized;
-            ReloadActiveSlotFromDisk();
+                _activeSlot = normalized;
+                ReloadActiveSlotFromDiskCore();
+            }
         }
 
         /// <summary>
         /// Ensures an active save slot is bound right before saving: if the player created notes during
         /// an unsaved new-game session before TLD assigned or flushed the slot name, re-homes the dirty
         /// state to <paramref name="saveSlotName"/> without discarding in-memory edits.
+        /// Never switches away from an already-bound slot so transient autosave/quicksave names cannot clobber edits.
         /// </summary>
         public void EnsureActiveSlotForSave(string? saveSlotName)
         {
-            string normalized = SanitizeSlotName(saveSlotName);
-            if (string.Equals(normalized, FallbackSlotName, StringComparison.Ordinal) ||
-                string.Equals(_activeSlot, normalized, StringComparison.Ordinal))
+            lock (_syncRoot)
             {
-                return;
-            }
+                string normalized = SanitizeSlotName(saveSlotName);
+                if (string.Equals(normalized, FallbackSlotName, StringComparison.Ordinal) ||
+                    string.Equals(_activeSlot, normalized, StringComparison.Ordinal))
+                {
+                    return;
+                }
 
-            if (string.Equals(_activeSlot, FallbackSlotName, StringComparison.Ordinal) &&
-                (_notebooksByGuid.Count > 0 || _notebooksByInstance.Count > 0 ||
-                 _tornPagesByGuid.Count > 0 || _tornPagesByInstance.Count > 0 ||
-                 _spawnedScenes.Count > 0))
-            {
+                if (!string.Equals(_activeSlot, FallbackSlotName, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                if (_notebooksByGuid.Count > 0 || _notebooksByInstance.Count > 0 ||
+                    _tornPagesByGuid.Count > 0 || _tornPagesByInstance.Count > 0 ||
+                    _spawnedScenes.Count > 0)
+                {
+                    _activeSlot = normalized;
+                    _indexDirty = true;
+                    return;
+                }
+
                 _activeSlot = normalized;
-                _indexDirty = true;
-                return;
+                ReloadActiveSlotFromDiskCore();
             }
-
-            SwitchSaveSlot(normalized);
         }
 
         /// <summary>
-        /// Discards uncommitted in-memory edits (e.g. when player dies or reloads a save without saving)
+        /// Discards uncommitted in-memory edits (e.g. when player dies or quits to Main Menu without saving)
         /// and reloads <c>index.json</c> from disk.
         /// </summary>
         public void ReloadActiveSlotFromDisk()
+        {
+            lock (_syncRoot)
+            {
+                ReloadActiveSlotFromDiskCore();
+            }
+        }
+
+        private void ReloadActiveSlotFromDiskCore()
         {
             ClearInMemoryState();
 
@@ -199,13 +275,16 @@ namespace StationeryPack.Data
 
         public int GetNotebookPageCountFast(string? itemGuid, int gearInstanceId)
         {
-            NotebookIndexEntry? meta = FindNotebookMeta(itemGuid, gearInstanceId);
-            if (meta != null)
+            lock (_syncRoot)
             {
-                return Math.Clamp(meta.PageCount, 0, NotebookDocument.MaxPageCount);
-            }
+                NotebookIndexEntry? meta = FindNotebookMeta(itemGuid, gearInstanceId);
+                if (meta != null)
+                {
+                    return Math.Clamp(meta.PageCount, 0, NotebookDocument.MaxPageCount);
+                }
 
-            return NotebookDocument.InitialPageCount;
+                return NotebookDocument.InitialPageCount;
+            }
         }
 
         public float GetNotebookWeightKgFast(
@@ -226,24 +305,27 @@ namespace StationeryPack.Data
 
         public string GetNotebookTitleFast(string? itemGuid, int gearInstanceId)
         {
-            NotebookIndexEntry? nb = FindNotebookMeta(itemGuid, gearInstanceId);
-            if (nb == null)
+            lock (_syncRoot)
             {
+                NotebookIndexEntry? nb = FindNotebookMeta(itemGuid, gearInstanceId);
+                if (nb == null)
+                {
+                    return string.Empty;
+                }
+
+                if (!string.IsNullOrWhiteSpace(nb.Title))
+                {
+                    return nb.Title;
+                }
+
+                if (_loadedNotebooks.TryGetValue(nb.DocumentId, out NotebookDocument? loaded) &&
+                    !string.IsNullOrWhiteSpace(loaded.Title))
+                {
+                    return loaded.Title;
+                }
+
                 return string.Empty;
             }
-
-            if (!string.IsNullOrWhiteSpace(nb.Title))
-            {
-                return nb.Title;
-            }
-
-            if (_loadedNotebooks.TryGetValue(nb.DocumentId, out NotebookDocument? loaded) &&
-                !string.IsNullOrWhiteSpace(loaded.Title))
-            {
-                return loaded.Title;
-            }
-
-            return string.Empty;
         }
 
         public string GetItemPreviewFast(int gearInstanceId, bool isNotebook) =>
@@ -251,14 +333,17 @@ namespace StationeryPack.Data
 
         public string GetItemPreviewFast(string? itemGuid, int gearInstanceId, bool isNotebook)
         {
-            if (isNotebook)
+            lock (_syncRoot)
             {
-                NotebookIndexEntry? nb = FindNotebookMeta(itemGuid, gearInstanceId);
-                return nb != null ? nb.Preview : string.Empty;
-            }
+                if (isNotebook)
+                {
+                    NotebookIndexEntry? nb = FindNotebookMeta(itemGuid, gearInstanceId);
+                    return nb != null ? nb.Preview : string.Empty;
+                }
 
-            TornPageIndexEntry? tp = FindTornPageMeta(itemGuid, gearInstanceId);
-            return tp != null ? tp.Preview : string.Empty;
+                TornPageIndexEntry? tp = FindTornPageMeta(itemGuid, gearInstanceId);
+                return tp != null ? tp.Preview : string.Empty;
+            }
         }
 
         /// <summary>
@@ -270,47 +355,50 @@ namespace StationeryPack.Data
 
         public NotebookDocument GetOrCreateNotebook(string? itemGuid, int gearInstanceId)
         {
-            NotebookIndexEntry? meta = FindNotebookMeta(itemGuid, gearInstanceId);
-            if (meta != null)
+            lock (_syncRoot)
             {
-                if (_loadedNotebooks.TryGetValue(meta.DocumentId, out NotebookDocument? cached))
+                NotebookIndexEntry? meta = FindNotebookMeta(itemGuid, gearInstanceId);
+                if (meta != null)
                 {
-                    SyncNotebookIndexMeta(itemGuid, gearInstanceId, cached);
-                    return cached;
-                }
-
-                string nbPath = GetNotebookFilePath(_activeSlot, meta.DocumentId);
-                if (File.Exists(nbPath))
-                {
-                    try
+                    if (_loadedNotebooks.TryGetValue(meta.DocumentId, out NotebookDocument? cached))
                     {
-                        string json = File.ReadAllText(nbPath);
-                        NotebookSaveDto? dto = JsonSerializer.Deserialize<NotebookSaveDto>(json, JsonOptions);
-                        if (dto != null)
+                        SyncNotebookIndexMeta(itemGuid, gearInstanceId, cached);
+                        return cached;
+                    }
+
+                    string nbPath = GetNotebookFilePath(_activeSlot, meta.DocumentId);
+                    if (File.Exists(nbPath))
+                    {
+                        try
                         {
-                            NotebookDocument loaded = StationeryDtoMapper.FromDto(dto);
-                            loaded.DocumentId = SanitizeEntityId(meta.DocumentId);
-                            _loadedNotebooks[loaded.DocumentId] = loaded;
-                            SyncNotebookIndexMeta(itemGuid, gearInstanceId, loaded);
-                            return loaded;
+                            string json = File.ReadAllText(nbPath);
+                            NotebookSaveDto? dto = JsonSerializer.Deserialize<NotebookSaveDto>(json, JsonOptions);
+                            if (dto != null)
+                            {
+                                NotebookDocument loaded = StationeryDtoMapper.FromDto(dto);
+                                loaded.DocumentId = SanitizeEntityId(meta.DocumentId);
+                                _loadedNotebooks[loaded.DocumentId] = loaded;
+                                SyncNotebookIndexMeta(itemGuid, gearInstanceId, loaded);
+                                return loaded;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            MelonLogger.Error($"[{BuildInfo.Name}] Failed to load notebook '{meta.DocumentId}': {ex.Message}");
                         }
                     }
-                    catch (Exception ex)
-                    {
-                        MelonLogger.Error($"[{BuildInfo.Name}] Failed to load notebook '{meta.DocumentId}': {ex.Message}");
-                    }
                 }
-            }
 
-            var created = NotebookDocument.CreateNew();
-            _loadedNotebooks[created.DocumentId] = created;
-            if (!string.IsNullOrWhiteSpace(itemGuid) || gearInstanceId != 0)
-            {
-                SyncNotebookIndexMeta(itemGuid, gearInstanceId, created);
-                _dirtyNotebookIds.Add(created.DocumentId);
-                _indexDirty = true;
+                var created = NotebookDocument.CreateNew();
+                _loadedNotebooks[created.DocumentId] = created;
+                if (!string.IsNullOrWhiteSpace(itemGuid) || gearInstanceId != 0)
+                {
+                    SyncNotebookIndexMeta(itemGuid, gearInstanceId, created);
+                    _dirtyNotebookIds.Add(created.DocumentId);
+                    _indexDirty = true;
+                }
+                return created;
             }
-            return created;
         }
 
         /// <summary>
@@ -321,14 +409,21 @@ namespace StationeryPack.Data
 
         public void MarkNotebookDirty(string? itemGuid, int gearInstanceId, NotebookDocument document)
         {
-            document.DocumentId = SanitizeEntityId(document.DocumentId);
-            _loadedNotebooks[document.DocumentId] = document;
-            _dirtyNotebookIds.Add(document.DocumentId);
-            _pendingDeletedNotebookIds.Remove(document.DocumentId);
-            if (!string.IsNullOrWhiteSpace(itemGuid) || gearInstanceId != 0)
+            lock (_syncRoot)
             {
-                SyncNotebookIndexMeta(itemGuid, gearInstanceId, document);
-                _indexDirty = true;
+                document.DocumentId = SanitizeEntityId(document.DocumentId);
+                _loadedNotebooks[document.DocumentId] = document;
+                _dirtyNotebookIds.Add(document.DocumentId);
+                _pendingDeletedNotebookIds.Remove(document.DocumentId);
+                if (!string.IsNullOrWhiteSpace(itemGuid))
+                {
+                    _pendingDestroyedNotebooksByGuid.Remove(itemGuid);
+                }
+                if (!string.IsNullOrWhiteSpace(itemGuid) || gearInstanceId != 0)
+                {
+                    SyncNotebookIndexMeta(itemGuid, gearInstanceId, document);
+                    _indexDirty = true;
+                }
             }
         }
 
@@ -341,33 +436,44 @@ namespace StationeryPack.Data
 
         public void MarkNotebookDestroyed(string? itemGuid, int gearInstanceId)
         {
-            NotebookIndexEntry? removed = FindNotebookMeta(itemGuid, gearInstanceId);
-            if (removed == null)
+            lock (_syncRoot)
             {
-                return;
-            }
+                NotebookIndexEntry? removed = FindNotebookMeta(itemGuid, gearInstanceId, allowResurrect: false);
+                if (removed == null)
+                {
+                    return;
+                }
 
-            if (!string.IsNullOrWhiteSpace(removed.ItemGuid))
-            {
-                _notebooksByGuid.Remove(removed.ItemGuid);
-            }
-            if (!string.IsNullOrWhiteSpace(itemGuid))
-            {
-                _notebooksByGuid.Remove(itemGuid);
-            }
-            if (removed.InstanceId != 0)
-            {
-                _notebooksByInstance.Remove(removed.InstanceId);
-            }
-            if (gearInstanceId != 0)
-            {
-                _notebooksByInstance.Remove(gearInstanceId);
-            }
+                string stashGuid = !string.IsNullOrWhiteSpace(itemGuid) ? itemGuid : removed.ItemGuid;
+                _loadedNotebooks.TryGetValue(removed.DocumentId, out NotebookDocument? stashedDoc);
+                bool wasDirty = _dirtyNotebookIds.Contains(removed.DocumentId);
+                if (!string.IsNullOrWhiteSpace(stashGuid))
+                {
+                    _pendingDestroyedNotebooksByGuid[stashGuid] = new PendingDestroyedNotebook(removed, stashedDoc, wasDirty);
+                }
 
-            _loadedNotebooks.Remove(removed.DocumentId);
-            _dirtyNotebookIds.Remove(removed.DocumentId);
-            _pendingDeletedNotebookIds.Add(removed.DocumentId);
-            _indexDirty = true;
+                if (!string.IsNullOrWhiteSpace(removed.ItemGuid))
+                {
+                    _notebooksByGuid.Remove(removed.ItemGuid);
+                }
+                if (!string.IsNullOrWhiteSpace(itemGuid))
+                {
+                    _notebooksByGuid.Remove(itemGuid);
+                }
+                if (removed.InstanceId != 0)
+                {
+                    _notebooksByInstance.Remove(removed.InstanceId);
+                }
+                if (gearInstanceId != 0)
+                {
+                    _notebooksByInstance.Remove(gearInstanceId);
+                }
+
+                _loadedNotebooks.Remove(removed.DocumentId);
+                _dirtyNotebookIds.Remove(removed.DocumentId);
+                _pendingDeletedNotebookIds.Add(removed.DocumentId);
+                _indexDirty = true;
+            }
         }
 
         /// <summary>
@@ -378,16 +484,23 @@ namespace StationeryPack.Data
 
         public void BindTornPageInstance(string? itemGuid, int tornGearInstanceId, NotebookPageContent pageContent)
         {
-            pageContent.PageId = SanitizeEntityId(pageContent.PageId);
-
-            _loadedTornPages[pageContent.PageId] = pageContent;
-            _dirtyTornPageIds.Add(pageContent.PageId);
-            _pendingDeletedPageIds.Remove(pageContent.PageId);
-
-            if (!string.IsNullOrWhiteSpace(itemGuid) || tornGearInstanceId != 0)
+            lock (_syncRoot)
             {
-                SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, pageContent);
-                _indexDirty = true;
+                pageContent.PageId = SanitizeEntityId(pageContent.PageId);
+
+                _loadedTornPages[pageContent.PageId] = pageContent;
+                _dirtyTornPageIds.Add(pageContent.PageId);
+                _pendingDeletedPageIds.Remove(pageContent.PageId);
+                if (!string.IsNullOrWhiteSpace(itemGuid))
+                {
+                    _pendingDestroyedTornPagesByGuid.Remove(itemGuid);
+                }
+
+                if (!string.IsNullOrWhiteSpace(itemGuid) || tornGearInstanceId != 0)
+                {
+                    SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, pageContent);
+                    _indexDirty = true;
+                }
             }
         }
 
@@ -399,41 +512,44 @@ namespace StationeryPack.Data
 
         public NotebookPageContent GetOrCreateTornPage(string? itemGuid, int tornGearInstanceId)
         {
-            TornPageIndexEntry? meta = FindTornPageMeta(itemGuid, tornGearInstanceId);
-            if (meta != null)
+            lock (_syncRoot)
             {
-                if (_loadedTornPages.TryGetValue(meta.PageId, out NotebookPageContent? cached))
+                TornPageIndexEntry? meta = FindTornPageMeta(itemGuid, tornGearInstanceId);
+                if (meta != null)
                 {
-                    SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, cached);
-                    return cached;
-                }
-
-                string pagePath = GetTornPageFilePath(_activeSlot, meta.PageId);
-                if (File.Exists(pagePath))
-                {
-                    try
+                    if (_loadedTornPages.TryGetValue(meta.PageId, out NotebookPageContent? cached))
                     {
-                        string json = File.ReadAllText(pagePath);
-                        PageSaveDto? dto = JsonSerializer.Deserialize<PageSaveDto>(json, JsonOptions);
-                        if (dto != null)
+                        SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, cached);
+                        return cached;
+                    }
+
+                    string pagePath = GetTornPageFilePath(_activeSlot, meta.PageId);
+                    if (File.Exists(pagePath))
+                    {
+                        try
                         {
-                            NotebookPageContent loaded = StationeryDtoMapper.FromPageDto(dto);
-                            loaded.PageId = SanitizeEntityId(meta.PageId);
-                            _loadedTornPages[loaded.PageId] = loaded;
-                            SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, loaded);
-                            return loaded;
+                            string json = File.ReadAllText(pagePath);
+                            PageSaveDto? dto = JsonSerializer.Deserialize<PageSaveDto>(json, JsonOptions);
+                            if (dto != null)
+                            {
+                                NotebookPageContent loaded = StationeryDtoMapper.FromPageDto(dto);
+                                loaded.PageId = SanitizeEntityId(meta.PageId);
+                                _loadedTornPages[loaded.PageId] = loaded;
+                                SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, loaded);
+                                return loaded;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            MelonLogger.Error($"[{BuildInfo.Name}] Failed to load torn page '{meta.PageId}': {ex.Message}");
                         }
                     }
-                    catch (Exception ex)
-                    {
-                        MelonLogger.Error($"[{BuildInfo.Name}] Failed to load torn page '{meta.PageId}': {ex.Message}");
-                    }
                 }
-            }
 
-            var blank = new NotebookPageContent();
-            BindTornPageInstance(itemGuid, tornGearInstanceId, blank);
-            return blank;
+                var blank = new NotebookPageContent();
+                BindTornPageInstance(itemGuid, tornGearInstanceId, blank);
+                return blank;
+            }
         }
 
         public void MarkTornPageDirty(int tornGearInstanceId, NotebookPageContent pageContent) =>
@@ -441,13 +557,21 @@ namespace StationeryPack.Data
 
         public void MarkTornPageDirty(string? itemGuid, int tornGearInstanceId, NotebookPageContent pageContent)
         {
-            pageContent.PageId = SanitizeEntityId(pageContent.PageId);
-            _loadedTornPages[pageContent.PageId] = pageContent;
-            _dirtyTornPageIds.Add(pageContent.PageId);
-            if (!string.IsNullOrWhiteSpace(itemGuid) || tornGearInstanceId != 0)
+            lock (_syncRoot)
             {
-                SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, pageContent);
-                _indexDirty = true;
+                pageContent.PageId = SanitizeEntityId(pageContent.PageId);
+                _loadedTornPages[pageContent.PageId] = pageContent;
+                _dirtyTornPageIds.Add(pageContent.PageId);
+                _pendingDeletedPageIds.Remove(pageContent.PageId);
+                if (!string.IsNullOrWhiteSpace(itemGuid))
+                {
+                    _pendingDestroyedTornPagesByGuid.Remove(itemGuid);
+                }
+                if (!string.IsNullOrWhiteSpace(itemGuid) || tornGearInstanceId != 0)
+                {
+                    SyncTornPageIndexMeta(itemGuid, tornGearInstanceId, pageContent);
+                    _indexDirty = true;
+                }
             }
         }
 
@@ -460,145 +584,169 @@ namespace StationeryPack.Data
 
         public void MarkTornPageDestroyed(string? itemGuid, int tornGearInstanceId)
         {
-            TornPageIndexEntry? removed = FindTornPageMeta(itemGuid, tornGearInstanceId);
-            if (removed == null)
+            lock (_syncRoot)
             {
-                return;
-            }
+                TornPageIndexEntry? removed = FindTornPageMeta(itemGuid, tornGearInstanceId, allowResurrect: false);
+                if (removed == null)
+                {
+                    return;
+                }
 
-            if (!string.IsNullOrWhiteSpace(removed.ItemGuid))
-            {
-                _tornPagesByGuid.Remove(removed.ItemGuid);
-            }
-            if (!string.IsNullOrWhiteSpace(itemGuid))
-            {
-                _tornPagesByGuid.Remove(itemGuid);
-            }
-            if (removed.InstanceId != 0)
-            {
-                _tornPagesByInstance.Remove(removed.InstanceId);
-            }
-            if (tornGearInstanceId != 0)
-            {
-                _tornPagesByInstance.Remove(tornGearInstanceId);
-            }
+                string stashGuid = !string.IsNullOrWhiteSpace(itemGuid) ? itemGuid : removed.ItemGuid;
+                _loadedTornPages.TryGetValue(removed.PageId, out NotebookPageContent? stashedPage);
+                bool wasDirty = _dirtyTornPageIds.Contains(removed.PageId);
+                if (!string.IsNullOrWhiteSpace(stashGuid))
+                {
+                    _pendingDestroyedTornPagesByGuid[stashGuid] = new PendingDestroyedTornPage(removed, stashedPage, wasDirty);
+                }
 
-            _loadedTornPages.Remove(removed.PageId);
-            _dirtyTornPageIds.Remove(removed.PageId);
-            _pendingDeletedPageIds.Add(removed.PageId);
-            _indexDirty = true;
+                if (!string.IsNullOrWhiteSpace(removed.ItemGuid))
+                {
+                    _tornPagesByGuid.Remove(removed.ItemGuid);
+                }
+                if (!string.IsNullOrWhiteSpace(itemGuid))
+                {
+                    _tornPagesByGuid.Remove(itemGuid);
+                }
+                if (removed.InstanceId != 0)
+                {
+                    _tornPagesByInstance.Remove(removed.InstanceId);
+                }
+                if (tornGearInstanceId != 0)
+                {
+                    _tornPagesByInstance.Remove(tornGearInstanceId);
+                }
+
+                _loadedTornPages.Remove(removed.PageId);
+                _dirtyTornPageIds.Remove(removed.PageId);
+                _pendingDeletedPageIds.Add(removed.PageId);
+                _indexDirty = true;
+            }
         }
 
-        public bool IsSceneTabletopSpawned(string? sceneName) =>
-            !string.IsNullOrWhiteSpace(sceneName) && _spawnedScenes.Contains(sceneName.Trim());
+        public bool IsSceneTabletopSpawned(string? sceneName)
+        {
+            lock (_syncRoot)
+            {
+                return !string.IsNullOrWhiteSpace(sceneName) && _spawnedScenes.Contains(sceneName.Trim());
+            }
+        }
 
         public bool TryMarkSceneTabletopSpawned(string sceneName)
         {
-            if (string.IsNullOrWhiteSpace(sceneName) || !_spawnedScenes.Add(sceneName.Trim()))
+            lock (_syncRoot)
             {
-                return false;
-            }
+                if (string.IsNullOrWhiteSpace(sceneName) || !_spawnedScenes.Add(sceneName.Trim()))
+                {
+                    return false;
+                }
 
-            _indexDirty = true;
-            return true;
+                _indexDirty = true;
+                return true;
+            }
         }
 
         /// <summary>
-        /// Flushes dirty documents/pages to disk atomically (safe to call when closing the notebook UI);
+        /// Flushes dirty documents/pages to disk atomically (safe to call on main thread or TLD async save worker);
         /// pass <paramref name="purgeDestroyedFiles"/> = <c>true</c> only during actual TLD game-save commits.
         /// </summary>
         public void FlushDirtyToDisk(bool purgeDestroyedFiles = false)
         {
-            if (!_indexDirty && _dirtyNotebookIds.Count == 0 && _dirtyTornPageIds.Count == 0 &&
-                (!purgeDestroyedFiles || (_pendingDeletedPageIds.Count == 0 && _pendingDeletedNotebookIds.Count == 0)))
+            lock (_syncRoot)
             {
-                return;
-            }
-
-            try
-            {
-                string slotDir = GetSlotDirectory(_activeSlot);
-                string nbDir = Path.Combine(slotDir, "notebooks");
-                string pgDir = Path.Combine(slotDir, "pages");
-                Directory.CreateDirectory(nbDir);
-                Directory.CreateDirectory(pgDir);
-
-                foreach (string docId in _dirtyNotebookIds)
+                if (!_indexDirty && _dirtyNotebookIds.Count == 0 && _dirtyTornPageIds.Count == 0 &&
+                    (!purgeDestroyedFiles || (_pendingDeletedPageIds.Count == 0 && _pendingDeletedNotebookIds.Count == 0)))
                 {
-                    if (_loadedNotebooks.TryGetValue(docId, out NotebookDocument? doc))
-                    {
-                        string json = JsonSerializer.Serialize(StationeryDtoMapper.ToDto(doc), JsonOptions);
-                        WriteTextAtomically(GetNotebookFilePath(_activeSlot, docId), json);
-                    }
+                    return;
                 }
-                _dirtyNotebookIds.Clear();
 
-                foreach (string pageId in _dirtyTornPageIds)
+                try
                 {
-                    if (_loadedTornPages.TryGetValue(pageId, out NotebookPageContent? page))
-                    {
-                        string json = JsonSerializer.Serialize(StationeryDtoMapper.ToPageDto(page), JsonOptions);
-                        WriteTextAtomically(GetTornPageFilePath(_activeSlot, pageId), json);
-                    }
-                }
-                _dirtyTornPageIds.Clear();
+                    string slotDir = GetSlotDirectory(_activeSlot);
+                    string nbDir = Path.Combine(slotDir, "notebooks");
+                    string pgDir = Path.Combine(slotDir, "pages");
+                    Directory.CreateDirectory(nbDir);
+                    Directory.CreateDirectory(pgDir);
 
-                if (purgeDestroyedFiles && _pendingDeletedNotebookIds.Count > 0)
-                {
-                    foreach (string deadDocId in _pendingDeletedNotebookIds)
+                    foreach (string docId in _dirtyNotebookIds)
                     {
-                        bool stillReferenced =
-                            _notebooksByGuid.Values.Any(v => v.DocumentId == deadDocId) ||
-                            _notebooksByInstance.Values.Any(v => v.DocumentId == deadDocId);
-                        if (!stillReferenced)
+                        if (_loadedNotebooks.TryGetValue(docId, out NotebookDocument? doc))
                         {
-                            string deadPath = GetNotebookFilePath(_activeSlot, deadDocId);
-                            if (IsPathInsideBaseDirectory(deadPath) && File.Exists(deadPath))
-                            {
-                                File.Delete(deadPath);
-                            }
+                            string json = JsonSerializer.Serialize(StationeryDtoMapper.ToDto(doc), JsonOptions);
+                            WriteTextAtomically(GetNotebookFilePath(_activeSlot, docId), json);
                         }
                     }
-                    _pendingDeletedNotebookIds.Clear();
-                }
+                    _dirtyNotebookIds.Clear();
 
-                if (purgeDestroyedFiles && _pendingDeletedPageIds.Count > 0)
-                {
-                    foreach (string deadPageId in _pendingDeletedPageIds)
+                    foreach (string pageId in _dirtyTornPageIds)
                     {
-                        // Only delete file if no other instance or GUID references the same PageId
-                        bool stillReferenced =
-                            _tornPagesByGuid.Values.Any(v => v.PageId == deadPageId) ||
-                            _tornPagesByInstance.Values.Any(v => v.PageId == deadPageId);
-                        if (!stillReferenced)
+                        if (_loadedTornPages.TryGetValue(pageId, out NotebookPageContent? page))
                         {
-                            string deadPath = GetTornPageFilePath(_activeSlot, deadPageId);
-                            if (IsPathInsideBaseDirectory(deadPath) && File.Exists(deadPath))
-                            {
-                                File.Delete(deadPath);
-                            }
+                            string json = JsonSerializer.Serialize(StationeryDtoMapper.ToPageDto(page), JsonOptions);
+                            WriteTextAtomically(GetTornPageFilePath(_activeSlot, pageId), json);
                         }
                     }
-                    _pendingDeletedPageIds.Clear();
-                }
+                    _dirtyTornPageIds.Clear();
 
-                if (_indexDirty || purgeDestroyedFiles)
-                {
-                    var indexDto = new SlotIndexSaveData
+                    if (purgeDestroyedFiles && _pendingDeletedNotebookIds.Count > 0)
                     {
-                        ModVersion = BuildInfo.Version,
-                        Notebooks = CollectDistinctNotebooks(),
-                        TornPages = CollectDistinctTornPages(),
-                        SpawnedTabletopScenes = _spawnedScenes.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase).ToList()
-                    };
-                    string indexJson = JsonSerializer.Serialize(indexDto, JsonOptions);
-                    WriteTextAtomically(GetIndexFilePath(_activeSlot), indexJson);
-                    _indexDirty = false;
+                        foreach (string deadDocId in _pendingDeletedNotebookIds)
+                        {
+                            bool stillReferenced =
+                                _notebooksByGuid.Values.Any(v => v.DocumentId == deadDocId) ||
+                                _notebooksByInstance.Values.Any(v => v.DocumentId == deadDocId);
+                            if (!stillReferenced)
+                            {
+                                string deadPath = GetNotebookFilePath(_activeSlot, deadDocId);
+                                if (IsPathInsideBaseDirectory(deadPath) && File.Exists(deadPath))
+                                {
+                                    File.Delete(deadPath);
+                                }
+                            }
+                        }
+                        _pendingDeletedNotebookIds.Clear();
+                        _pendingDestroyedNotebooksByGuid.Clear();
+                    }
+
+                    if (purgeDestroyedFiles && _pendingDeletedPageIds.Count > 0)
+                    {
+                        foreach (string deadPageId in _pendingDeletedPageIds)
+                        {
+                            // Only delete file if no other instance or GUID references the same PageId
+                            bool stillReferenced =
+                                _tornPagesByGuid.Values.Any(v => v.PageId == deadPageId) ||
+                                _tornPagesByInstance.Values.Any(v => v.PageId == deadPageId);
+                            if (!stillReferenced)
+                            {
+                                string deadPath = GetTornPageFilePath(_activeSlot, deadPageId);
+                                if (IsPathInsideBaseDirectory(deadPath) && File.Exists(deadPath))
+                                {
+                                    File.Delete(deadPath);
+                                }
+                            }
+                        }
+                        _pendingDeletedPageIds.Clear();
+                        _pendingDestroyedTornPagesByGuid.Clear();
+                    }
+
+                    if (_indexDirty || purgeDestroyedFiles)
+                    {
+                        var indexDto = new SlotIndexSaveData
+                        {
+                            ModVersion = BuildInfo.Version,
+                            Notebooks = CollectDistinctNotebooks(),
+                            TornPages = CollectDistinctTornPages(),
+                            SpawnedTabletopScenes = _spawnedScenes.OrderBy(static s => s, StringComparer.OrdinalIgnoreCase).ToList()
+                        };
+                        string indexJson = JsonSerializer.Serialize(indexDto, JsonOptions);
+                        WriteTextAtomically(GetIndexFilePath(_activeSlot), indexJson);
+                        _indexDirty = false;
+                    }
                 }
-            }
-            catch (Exception ex)
-            {
-                MelonLogger.Error($"[{BuildInfo.Name}] Failed to flush stationery data for '{_activeSlot}': {ex.Message}");
+                catch (Exception ex)
+                {
+                    MelonLogger.Error($"[{BuildInfo.Name}] Failed to flush stationery data for '{_activeSlot}': {ex.Message}");
+                }
             }
         }
 
@@ -612,22 +760,25 @@ namespace StationeryPack.Data
         /// </summary>
         public void DeleteSaveSlotData(string? saveSlotName)
         {
-            string slot = SanitizeSlotName(saveSlotName);
-            if (string.Equals(_activeSlot, slot, StringComparison.Ordinal))
+            lock (_syncRoot)
             {
-                ClearInMemoryState();
-            }
-
-            string slotDir = GetSlotDirectory(slot);
-            if (IsPathInsideBaseDirectory(slotDir) && Directory.Exists(slotDir))
-            {
-                try
+                string slot = SanitizeSlotName(saveSlotName);
+                if (string.Equals(_activeSlot, slot, StringComparison.Ordinal))
                 {
-                    Directory.Delete(slotDir, recursive: true);
+                    ClearInMemoryState();
                 }
-                catch (Exception ex)
+
+                string slotDir = GetSlotDirectory(slot);
+                if (IsPathInsideBaseDirectory(slotDir) && Directory.Exists(slotDir))
                 {
-                    MelonLogger.Error($"[{BuildInfo.Name}] Failed to delete save slot folder '{slotDir}': {ex.Message}");
+                    try
+                    {
+                        Directory.Delete(slotDir, recursive: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        MelonLogger.Error($"[{BuildInfo.Name}] Failed to delete save slot folder '{slotDir}': {ex.Message}");
+                    }
                 }
             }
         }
@@ -751,16 +902,44 @@ namespace StationeryPack.Data
             _dirtyTornPageIds.Clear();
             _pendingDeletedNotebookIds.Clear();
             _pendingDeletedPageIds.Clear();
+            _pendingDestroyedNotebooksByGuid.Clear();
+            _pendingDestroyedTornPagesByGuid.Clear();
             _spawnedScenes.Clear();
             _indexDirty = false;
         }
 
-        private NotebookIndexEntry? FindNotebookMeta(string? itemGuid, int gearInstanceId)
+        private NotebookIndexEntry? FindNotebookMeta(string? itemGuid, int gearInstanceId, bool allowResurrect = true)
         {
-            if (!string.IsNullOrWhiteSpace(itemGuid) &&
-                _notebooksByGuid.TryGetValue(itemGuid, out NotebookIndexEntry? byGuid))
+            if (!string.IsNullOrWhiteSpace(itemGuid))
             {
-                return byGuid;
+                if (_notebooksByGuid.TryGetValue(itemGuid, out NotebookIndexEntry? byGuid))
+                {
+                    return byGuid;
+                }
+
+                if (allowResurrect &&
+                    _pendingDestroyedNotebooksByGuid.TryGetValue(itemGuid, out PendingDestroyedNotebook stashed))
+                {
+                    _pendingDestroyedNotebooksByGuid.Remove(itemGuid);
+                    _pendingDeletedNotebookIds.Remove(stashed.Entry.DocumentId);
+                    NotebookIndexEntry restored = stashed.Entry;
+                    if (gearInstanceId != 0)
+                    {
+                        restored.InstanceId = gearInstanceId;
+                        _notebooksByInstance[gearInstanceId] = restored;
+                    }
+                    _notebooksByGuid[itemGuid] = restored;
+                    if (stashed.LoadedDocument != null)
+                    {
+                        _loadedNotebooks[restored.DocumentId] = stashed.LoadedDocument;
+                    }
+                    if (stashed.WasDirty)
+                    {
+                        _dirtyNotebookIds.Add(restored.DocumentId);
+                    }
+                    _indexDirty = true;
+                    return restored;
+                }
             }
 
             if (gearInstanceId != 0 &&
@@ -772,12 +951,38 @@ namespace StationeryPack.Data
             return null;
         }
 
-        private TornPageIndexEntry? FindTornPageMeta(string? itemGuid, int tornGearInstanceId)
+        private TornPageIndexEntry? FindTornPageMeta(string? itemGuid, int tornGearInstanceId, bool allowResurrect = true)
         {
-            if (!string.IsNullOrWhiteSpace(itemGuid) &&
-                _tornPagesByGuid.TryGetValue(itemGuid, out TornPageIndexEntry? byGuid))
+            if (!string.IsNullOrWhiteSpace(itemGuid))
             {
-                return byGuid;
+                if (_tornPagesByGuid.TryGetValue(itemGuid, out TornPageIndexEntry? byGuid))
+                {
+                    return byGuid;
+                }
+
+                if (allowResurrect &&
+                    _pendingDestroyedTornPagesByGuid.TryGetValue(itemGuid, out PendingDestroyedTornPage stashed))
+                {
+                    _pendingDestroyedTornPagesByGuid.Remove(itemGuid);
+                    _pendingDeletedPageIds.Remove(stashed.Entry.PageId);
+                    TornPageIndexEntry restored = stashed.Entry;
+                    if (tornGearInstanceId != 0)
+                    {
+                        restored.InstanceId = tornGearInstanceId;
+                        _tornPagesByInstance[tornGearInstanceId] = restored;
+                    }
+                    _tornPagesByGuid[itemGuid] = restored;
+                    if (stashed.LoadedPage != null)
+                    {
+                        _loadedTornPages[restored.PageId] = stashed.LoadedPage;
+                    }
+                    if (stashed.WasDirty)
+                    {
+                        _dirtyTornPageIds.Add(restored.PageId);
+                    }
+                    _indexDirty = true;
+                    return restored;
+                }
             }
 
             if (tornGearInstanceId != 0 &&

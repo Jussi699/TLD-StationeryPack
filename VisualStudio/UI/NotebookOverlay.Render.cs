@@ -166,6 +166,13 @@ namespace StationeryPack.UI
                         HandleSearchKeyDown(ev);
                         return;
                     }
+
+                    if (ctrl && ev.keyCode == KeyCode.D)
+                    {
+                        RequestSurvivalStampInsert();
+                        ev.Use();
+                        return;
+                    }
                 }
             }
 

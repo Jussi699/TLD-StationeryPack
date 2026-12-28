@@ -539,9 +539,36 @@ namespace StationeryPack.Patches
             }
         }
 
+        [ThreadStatic]
+        private static int s_BulkInventoryTeardownDepth;
+
+        private static bool IsNonGameplayInventoryTeardownActive()
+        {
+            if (s_BulkInventoryTeardownDepth > 0 || ModMain.IsSceneTransitioning)
+            {
+                return true;
+            }
+
+            try
+            {
+                if (SaveGameSystem.IsRestoreInProgress() ||
+                    SaveGameSystem.IsSceneRestoreInProgress() ||
+                    GameManager.IsMainMenuActive())
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore if SaveGameSystem/GameManager static state is not ready
+            }
+
+            return false;
+        }
+
         private static void HandleDestroyedStationeryGear(GearItem? gi)
         {
-            if (gi == null || ModMain.SaveMgr == null)
+            if (gi == null || ModMain.SaveMgr == null || IsNonGameplayInventoryTeardownActive())
             {
                 return;
             }
@@ -563,6 +590,46 @@ namespace StationeryPack.Patches
             else
             {
                 ModMain.SaveMgr.MarkNotebookDestroyed(guid, gi.m_InstanceID);
+            }
+        }
+
+        [HarmonyPatch]
+        internal static class Inventory_BulkTeardownGuard_Patch
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                MethodInfo? destroyAll = typeof(Inventory).GetMethod(
+                    nameof(Inventory.DestroyAllGear),
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    binder: null,
+                    types: Type.EmptyTypes,
+                    modifiers: null);
+                if (destroyAll != null)
+                {
+                    yield return destroyAll;
+                }
+
+                MethodInfo? deserialize = typeof(Inventory).GetMethod(
+                    nameof(Inventory.Deserialize),
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    binder: null,
+                    types: new[] { typeof(string) },
+                    modifiers: null);
+                if (deserialize != null)
+                {
+                    yield return deserialize;
+                }
+            }
+
+            public static void Prefix() => s_BulkInventoryTeardownDepth++;
+
+            public static Exception? Finalizer(Exception? __exception)
+            {
+                if (s_BulkInventoryTeardownDepth > 0)
+                {
+                    s_BulkInventoryTeardownDepth--;
+                }
+                return __exception;
             }
         }
 

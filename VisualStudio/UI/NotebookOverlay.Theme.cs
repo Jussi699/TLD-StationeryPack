@@ -66,6 +66,7 @@ namespace StationeryPack.UI
         private Texture2D? _iconSinglePageTex;
         private Texture2D? _iconSpreadPagesTex;
         private Texture2D? _iconSearchTex;
+        private Texture2D? _iconDayStampTex;
 
         private void EnsureThemeResources()
         {
@@ -194,6 +195,7 @@ namespace StationeryPack.UI
             _iconSinglePageTex ??= MakePageLayoutIcon(twoPages: false);
             _iconSpreadPagesTex ??= MakePageLayoutIcon(twoPages: true);
             _iconSearchTex ??= MakeSearchMagnifierIcon();
+            _iconDayStampTex ??= MakeDayStampIcon();
         }
 
         private void RebuildIconButtonStyles()
@@ -1511,6 +1513,41 @@ namespace StationeryPack.UI
             });
         }
 
+        private static Texture2D MakeDayStampIcon()
+        {
+            Color ring = new(0.86f, 0.72f, 0.46f, 1f);
+            Color header = new(0.78f, 0.27f, 0.26f, 1f);
+            Color sheet = new(0.93f, 0.92f, 0.87f, 1f);
+            Color ink = new(0.24f, 0.29f, 0.35f, 0.95f);
+
+            string[] rows =
+            {
+                "              ",
+                "    r    r    ",
+                "  ##r####r##  ",
+                "  ##########  ",
+                "  ssssssssss  ",
+                "  s ii  ii s  ",
+                "  s        s  ",
+                "  s ii  ii s  ",
+                "  s        s  ",
+                "  s ii  ii s  ",
+                "  ssssssssss  ",
+                "              ",
+                "              ",
+                "              "
+            };
+
+            return BuildGridIcon(rows, c => c switch
+            {
+                'r' => ring,
+                '#' => header,
+                's' => sheet,
+                'i' => ink,
+                _ => Color.clear
+            });
+        }
+
         private void DisposeThemeTextures()
         {
             DestroyTex(ref _leatherGrainTileTex);
@@ -1569,6 +1606,7 @@ namespace StationeryPack.UI
             DestroyTex(ref _iconSinglePageTex);
             DestroyTex(ref _iconSpreadPagesTex);
             DestroyTex(ref _iconSearchTex);
+            DestroyTex(ref _iconDayStampTex);
         }
     }
 }

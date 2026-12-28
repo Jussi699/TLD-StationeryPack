@@ -353,5 +353,138 @@ namespace StationeryPack.Core
                 ? $"{activeOneBased} из {totalMatches} (стр. {matchOneBasedPage})"
                 : $"{activeOneBased} of {totalMatches} (pg. {matchOneBasedPage})";
         }
+
+        public static string DayStampButtonLabel(int dayNumber, bool ru)
+        {
+            int safeDay = Math.Max(1, dayNumber);
+            return ru ? $"День {safeDay}" : $"Day {safeDay}";
+        }
+
+        /// <summary>
+        /// Sanitizes a localized scene or region display string returned by the game, filtering out raw
+        /// localization keys (<c>GAMEPLAY_*</c>) and internal Unity scene identifiers (<c>LakeRegion</c>, <c>CampOffice</c>).
+        /// </summary>
+        public static string CleanResolvedLocationName(string? candidate, string? rawSceneOrKey = null)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                return string.Empty;
+            }
+
+            var sb = new System.Text.StringBuilder(candidate.Length);
+            bool prevSpace = true;
+            for (int i = 0; i < candidate.Length; i++)
+            {
+                char ch = candidate[i];
+                if (ch is '\r' or '\n' or '\t' || char.IsWhiteSpace(ch))
+                {
+                    if (!prevSpace)
+                    {
+                        sb.Append(' ');
+                        prevSpace = true;
+                    }
+                    continue;
+                }
+
+                if (char.IsControl(ch))
+                {
+                    continue;
+                }
+
+                sb.Append(ch);
+                prevSpace = false;
+            }
+
+            string cleaned = sb.ToString().Trim();
+            if (cleaned.Length == 0 ||
+                cleaned.StartsWith("GAMEPLAY_", StringComparison.OrdinalIgnoreCase) ||
+                cleaned.Contains('_'))
+            {
+                return string.Empty;
+            }
+
+            if (!string.IsNullOrWhiteSpace(rawSceneOrKey) &&
+                string.Equals(cleaned, rawSceneOrKey.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                LooksLikeInternalSceneIdentifier(cleaned))
+            {
+                return string.Empty;
+            }
+
+            return cleaned;
+        }
+
+        /// <summary>
+        /// Formats a ready-to-write survival journal entry prefix such as
+        /// <c>"День 14 — Загадочное озеро: "</c> or <c>"Day 14 — Mystery Lake: "</c>,
+        /// falling back cleanly to <c>"День 14: "</c> / <c>"Day 14: "</c> when location is unknown.
+        /// </summary>
+        public static string FormatSurvivalEntryStamp(int dayNumber, string? locationName, bool ru)
+        {
+            int safeDay = Math.Max(1, dayNumber);
+            string cleanLoc = CleanResolvedLocationName(locationName);
+            if (string.IsNullOrEmpty(cleanLoc))
+            {
+                return ru ? $"День {safeDay}: " : $"Day {safeDay}: ";
+            }
+
+            return ru
+                ? $"День {safeDay} — {cleanLoc}: "
+                : $"Day {safeDay} — {cleanLoc}: ";
+        }
+
+        /// <summary>
+        /// Builds ordered survival stamp candidates from most detailed (scene/building) to parent region to
+        /// compact day-only stamp so narrow sheets or large font sizes never clip the trailing <c>": "</c>.
+        /// </summary>
+        public static List<string> BuildSurvivalStampCandidates(
+            int dayNumber,
+            string? locationName,
+            string? fallbackRegionName,
+            bool ru)
+        {
+            var candidates = new List<string>(3);
+            string cleanLoc = CleanResolvedLocationName(locationName);
+            string cleanRegion = CleanResolvedLocationName(fallbackRegionName);
+
+            if (!string.IsNullOrEmpty(cleanLoc))
+            {
+                candidates.Add(FormatSurvivalEntryStamp(dayNumber, cleanLoc, ru));
+            }
+
+            if (!string.IsNullOrEmpty(cleanRegion) &&
+                !string.Equals(cleanRegion, cleanLoc, StringComparison.OrdinalIgnoreCase))
+            {
+                candidates.Add(FormatSurvivalEntryStamp(dayNumber, cleanRegion, ru));
+            }
+
+            candidates.Add(FormatSurvivalEntryStamp(dayNumber, null, ru));
+            return candidates;
+        }
+
+        private static bool LooksLikeInternalSceneIdentifier(string value)
+        {
+            if (value.Contains(' '))
+            {
+                return false;
+            }
+
+            if (value.EndsWith("Region", StringComparison.OrdinalIgnoreCase) ||
+                value.EndsWith("Zone", StringComparison.OrdinalIgnoreCase) ||
+                value.EndsWith("Transition", StringComparison.OrdinalIgnoreCase) ||
+                value.EndsWith("Sandbox", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            for (int i = 1; i < value.Length; i++)
+            {
+                if (char.IsLower(value[i - 1]) && char.IsUpper(value[i]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 }
