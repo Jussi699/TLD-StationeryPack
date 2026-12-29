@@ -697,8 +697,12 @@ namespace StationeryPack.UI
             }
             else
             {
-                GUI.Label(innerTextRect, _searchQueryBuffer, _titleInputTextStyle);
-                caretLocalX = NotebookPageBounds.MeasureLayoutPrefixWidth(_searchQueryBuffer, MeasureTitleInputWidth);
+                string visibleQuery = NotebookPageBounds.SliceVisibleInputTail(
+                    _searchQueryBuffer,
+                    Mathf.Max(16f, innerTextRect.width - 3f),
+                    MeasureTitleInputWidth,
+                    out caretLocalX);
+                GUI.Label(innerTextRect, visibleQuery, _titleInputTextStyle);
             }
 
             if (_isSearchInputFocused && _caretTex != null)

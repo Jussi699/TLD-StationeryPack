@@ -859,11 +859,14 @@ namespace StationeryPack.UI
             }
             else
             {
-                GUI.Label(innerTextRect, _titleEditBuffer, _titleInputTextStyle);
-                if (_titleInputTextStyle != null)
-                {
-                    caretLocalX = NotebookPageBounds.MeasureLayoutPrefixWidth(_titleEditBuffer, MeasureTitleInputWidth);
-                }
+                string visibleTitle = _titleInputTextStyle != null
+                    ? NotebookPageBounds.SliceVisibleInputTail(
+                        _titleEditBuffer,
+                        Mathf.Max(16f, innerTextRect.width - 3f),
+                        MeasureTitleInputWidth,
+                        out caretLocalX)
+                    : _titleEditBuffer;
+                GUI.Label(innerTextRect, visibleTitle, _titleInputTextStyle);
             }
 
             bool showCaret = ((int)((Time.realtimeSinceStartup - _titleCaretOrigin) * 2f) & 1) == 0;

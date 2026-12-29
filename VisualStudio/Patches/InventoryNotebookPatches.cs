@@ -431,7 +431,7 @@ namespace StationeryPack.Patches
         [HarmonyPatch]
         internal static class ItemDescriptionPage_UpdateGearItemDescription_Patch
         {
-            private static string s_LastInjectedNotesText = string.Empty;
+            private static readonly Dictionary<IntPtr, string> s_LastInjectedNotesByLabel = new();
 
             private static IEnumerable<MethodBase> TargetMethods()
             {
@@ -459,37 +459,46 @@ namespace StationeryPack.Patches
                         return;
                     }
 
+                    IntPtr labelKey = notesLabel.Pointer;
                     bool isStationeryNoteItem = gi != null &&
                                                 ModMain.SaveMgr != null &&
                                                 (GearNames.IsNotebook(gi.name) || GearNames.IsTornPage(gi.name));
 
                     if (!isStationeryNoteItem)
                     {
-                        // Clear stale stationery badge when switching to any non-notebook/torn-page item,
-                        // without disturbing genuine vanilla notes written by TLD itself.
-                        if (!string.IsNullOrEmpty(s_LastInjectedNotesText) &&
-                            string.Equals(notesLabel.text, s_LastInjectedNotesText, StringComparison.Ordinal))
+                        // Clear stale stationery badge on this specific ItemDescriptionPage without disturbing
+                        // sibling panels (e.g. dual container + inventory pages) or genuine vanilla item notes.
+                        if (s_LastInjectedNotesByLabel.TryGetValue(labelKey, out string? lastInjected) &&
+                            !string.IsNullOrEmpty(lastInjected))
                         {
-                            notesLabel.text = string.Empty;
-                            notesLabel.gameObject.SetActive(false);
+                            if (string.Equals(notesLabel.text, lastInjected, StringComparison.Ordinal))
+                            {
+                                notesLabel.text = string.Empty;
+                                notesLabel.gameObject.SetActive(false);
+                            }
+                            s_LastInjectedNotesByLabel.Remove(labelKey);
                         }
-                        s_LastInjectedNotesText = string.Empty;
                         return;
                     }
 
                     string badge = FormatInventoryInfoBadge(gi!);
                     if (!string.IsNullOrEmpty(badge))
                     {
+                        if (s_LastInjectedNotesByLabel.Count > 32 && !s_LastInjectedNotesByLabel.ContainsKey(labelKey))
+                        {
+                            s_LastInjectedNotesByLabel.Clear();
+                        }
+
                         notesLabel.text = badge;
                         notesLabel.gameObject.SetActive(true);
-                        s_LastInjectedNotesText = badge;
+                        s_LastInjectedNotesByLabel[labelKey] = badge;
                     }
                     else
                     {
                         // Blank torn page: explicitly clear and hide m_ItemNotesLabel so previous badge never bleeds
                         notesLabel.text = string.Empty;
                         notesLabel.gameObject.SetActive(false);
-                        s_LastInjectedNotesText = string.Empty;
+                        s_LastInjectedNotesByLabel.Remove(labelKey);
                     }
                 }
                 catch (Exception ex)

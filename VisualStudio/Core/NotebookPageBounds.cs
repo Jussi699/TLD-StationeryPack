@@ -518,6 +518,61 @@ namespace StationeryPack.Core
         public static float MeasureLayoutPrefixWidth(string prefix, Func<string, float> measureLineWidth) =>
             MeasurePrefixWidth(prefix, measureLineWidth);
 
+        /// <summary>
+        /// Returns <paramref name="text"/> unchanged when its measured pixel width fits within
+        /// <paramref name="maxPixelWidth"/>; otherwise returns the longest trailing substring that fits
+        /// within <paramref name="maxPixelWidth"/> so single-line IMGUI input boxes scroll horizontally
+        /// to keep newly typed characters and the trailing caret visible.
+        /// </summary>
+        public static string SliceVisibleInputTail(
+            string? text,
+            float maxPixelWidth,
+            Func<string, float> measureLineWidth,
+            out float caretLocalX)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                caretLocalX = 0f;
+                return string.Empty;
+            }
+
+            float fullWidth = MeasurePrefixWidth(text, measureLineWidth);
+            if (maxPixelWidth <= 1f || fullWidth <= maxPixelWidth)
+            {
+                caretLocalX = fullWidth;
+                return text;
+            }
+
+            int lo = 1;
+            int hi = text.Length - 1;
+            int bestStart = hi;
+
+            while (lo <= hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                string candidate = text[mid..];
+                float w = MeasurePrefixWidth(candidate, measureLineWidth);
+                if (w <= maxPixelWidth)
+                {
+                    bestStart = mid;
+                    hi = mid - 1;
+                }
+                else
+                {
+                    lo = mid + 1;
+                }
+            }
+
+            if (bestStart > 0 && bestStart < text.Length && char.IsLowSurrogate(text[bestStart]))
+            {
+                bestStart = bestStart + 1 < text.Length ? bestStart + 1 : bestStart - 1;
+            }
+
+            string slice = text[bestStart..];
+            caretLocalX = MathF.Min(maxPixelWidth, MeasurePrefixWidth(slice, measureLineWidth));
+            return slice;
+        }
+
         private static float MeasurePrefixWidth(string prefix, Func<string, float> measureLineWidth)
         {
             if (string.IsNullOrEmpty(prefix))
