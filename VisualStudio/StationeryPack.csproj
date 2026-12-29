@@ -15,7 +15,7 @@
 
 	<PropertyGroup>
 		<!-- Path to The Long Dark installation (used for Release PostBuild copy) -->
-		<TheLongDarkPath>E:\SteamLibrary\steamapps\common\TheLongDark</TheLongDarkPath>
+		<TheLongDarkPath Condition="'$(TheLongDarkPath)' == ''">E:\SteamLibrary\steamapps\common\TheLongDark</TheLongDarkPath>
 		<Mods>$(TheLongDarkPath)\Mods</Mods>
 	</PropertyGroup>
 

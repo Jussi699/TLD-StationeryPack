@@ -18,7 +18,7 @@
         public const string Version = "1.0.0";
 
         /// <summary>Minimum supported MelonLoader version.</summary>
-        public const string MelonLoaderVersion = "0.6.1";
+        public const string MelonLoaderVersion = "0.7.2";
 
         /// <summary>Short summary of the mod.</summary>
         public const string Description = "Pens, pencils, erasers, craftable survival notebook, and utility scissors for The Long Dark.";
