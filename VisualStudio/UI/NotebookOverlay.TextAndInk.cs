@@ -77,6 +77,11 @@ namespace StationeryPack.UI
                 NotebookPageContent? rightPage = vis.HasRightPage ? _activeNotebook.Pages[vis.RightPageIndex] : null;
                 EnsureBufferSynced(_rightCanvasBuffer, ref _rightBufferPageId, rightPage);
             }
+            else
+            {
+                EnsureBufferSynced(_canvasBuffer, ref _leftBufferPageId, null);
+                EnsureBufferSynced(_rightCanvasBuffer, ref _rightBufferPageId, null);
+            }
         }
 
         partial void OnSpreadFocusChangedPartial()

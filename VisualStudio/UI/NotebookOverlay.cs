@@ -864,6 +864,7 @@ namespace StationeryPack.UI
             CancelTitleEdit(silent: true);
             CancelTransientNavigationEditorsOnAction();
             CloseActiveDropdown();
+            TrimUncommittedClickPaddingPartial();
             ResetCanvasDragPartial();
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
             _isTearingPage = true;
@@ -910,12 +911,27 @@ namespace StationeryPack.UI
 
             _isTearingPage = false;
             NotebookInventoryBridge.StopAudioLoop(ref _tearAudioId);
+            TrimUncommittedClickPaddingPartial();
 
-            if (_activeNotebook.TryTearOutCurrentPage(out NotebookPageContent? detached))
+            string msg = string.Empty;
+            bool torn = _activeNotebook.TryTearOutCurrentPageAtomic(
+                candidate => NotebookInventoryBridge.TrySpawnTornPageToInventory(candidate, _saveManager, out msg),
+                out _);
+
+            if (torn)
             {
+                if (!_activeNotebook.HasPages)
+                {
+                    CloseSearchBar(silent: true);
+                    CancelPageJumpEdit(silent: true);
+                }
+
                 MarkActiveContentDirty();
-                NotebookInventoryBridge.TrySpawnTornPageToInventory(detached, _saveManager, out string msg);
                 OnPageChangedPartial();
+            }
+
+            if (!string.IsNullOrEmpty(msg))
+            {
                 ShowStatus(msg);
             }
         }

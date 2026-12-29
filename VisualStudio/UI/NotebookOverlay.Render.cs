@@ -200,7 +200,7 @@ namespace StationeryPack.UI
             Rect bottomBarRect = new(outerRect.x, reservedFooterSlot.y - bottomBarH - 4f, outerRect.width, bottomBarH);
             Rect bodyRect = new(outerRect.x, topBarRect.yMax + 6f, outerRect.width, bottomBarRect.y - topBarRect.yMax - 12f);
 
-            bool showSearchBar = _isSearchBarOpen && !_isTornPageMode && _activeNotebook != null;
+            bool showSearchBar = _isSearchBarOpen && !_isTornPageMode && _activeNotebook is { HasPages: true };
             Rect searchBarRect = showSearchBar
                 ? new Rect(outerRect.x, bottomBarRect.yMax + 4f, outerRect.width, searchBarH)
                 : Rect.zero;

@@ -252,6 +252,27 @@ namespace StationeryPack.Core
         }
 
         /// <summary>
+        /// Atomically tears out the active page only if <paramref name="tryDeliverDetachedPage"/> succeeds
+        /// (e.g. instantiating and binding <c>GEAR_TornPage</c> in player inventory). If delivery returns
+        /// <c>false</c>, the notebook's page list, bookmark index, and spine stubs remain completely untouched.
+        /// </summary>
+        public bool TryTearOutCurrentPageAtomic(
+            Func<NotebookPageContent, bool> tryDeliverDetachedPage,
+            [NotNullWhen(true)] out NotebookPageContent? tornPage)
+        {
+            ArgumentNullException.ThrowIfNull(tryDeliverDetachedPage);
+
+            NotebookPageContent? candidate = CurrentPage;
+            if (candidate == null || !tryDeliverDetachedPage(candidate))
+            {
+                tornPage = null;
+                return false;
+            }
+
+            return TryTearOutCurrentPage(out tornPage);
+        }
+
+        /// <summary>
         /// Tears out the active page, returning its detached <see cref="NotebookPageContent"/> for the new
         /// <c>GEAR_TornPage</c> inventory item, recording a ragged spine-stub marker, and decrementing page count.
         /// </summary>

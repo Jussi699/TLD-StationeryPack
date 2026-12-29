@@ -332,7 +332,7 @@ namespace StationeryPack.UI
 
         private void OpenOrFocusSearchBar()
         {
-            if (_isTornPageMode || _activeNotebook == null || IsActionInProgress)
+            if (_isTornPageMode || _activeNotebook is not { HasPages: true } || IsActionInProgress)
             {
                 return;
             }
