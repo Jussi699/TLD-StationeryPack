@@ -35,6 +35,11 @@ namespace StationeryPack
         /// <inheritdoc/>
         public override void OnUpdate()
         {
+            if (IsSceneTransitioning && IsPrimarySceneSettledAfterTransition())
+            {
+                IsSceneTransitioning = false;
+            }
+
             if (Overlay == null)
             {
                 return;
@@ -68,10 +73,12 @@ namespace StationeryPack
         /// <inheritdoc/>
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
         {
-            IsSceneTransitioning = false;
+            if (TabletopSpawnRules.ShouldClearSceneTransitionOnInitialize(sceneName))
+            {
+                IsSceneTransitioning = false;
+            }
 
-            if (!string.IsNullOrEmpty(sceneName) &&
-                sceneName.Contains("MainMenu", StringComparison.OrdinalIgnoreCase))
+            if (TabletopSpawnRules.IsMainMenuScene(sceneName))
             {
                 Overlay?.Close();
                 SaveMgr?.CloseActiveSlot();
@@ -84,20 +91,111 @@ namespace StationeryPack
         /// <inheritdoc/>
         public override void OnSceneWasUnloaded(int buildIndex, string sceneName)
         {
-            if (!string.IsNullOrEmpty(sceneName) &&
-                !sceneName.Contains("MainMenu", StringComparison.OrdinalIgnoreCase) &&
-                !sceneName.Contains("Boot", StringComparison.OrdinalIgnoreCase) &&
-                !sceneName.Contains("Empty", StringComparison.OrdinalIgnoreCase))
+            string? activeScene = TryGetCurrentActiveSceneName();
+            bool isActiveLoaded = IsUnitySceneLoaded(activeScene);
+            bool isLoadingTransition = IsLoadingOrRestoreInProgress();
+
+            if (!TabletopSpawnRules.ShouldBeginPrimarySceneTransitionOnUnload(
+                    sceneName,
+                    activeScene,
+                    isActiveLoaded,
+                    isLoadingTransition))
             {
-                IsSceneTransitioning = true;
+                return;
             }
 
+            IsSceneTransitioning = true;
             Overlay?.OnSceneUnloaded();
         }
 
         private static void OnSettingsConfirmed(bool fontChanged, bool spawnsChanged)
         {
             Overlay?.SyncFromSettings(fontChanged);
+        }
+
+        private static string? TryGetCurrentActiveSceneName()
+        {
+            try
+            {
+                return GameManager.m_ActiveScene;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool IsUnitySceneLoaded(string? sceneName)
+        {
+            if (string.IsNullOrWhiteSpace(sceneName))
+            {
+                return false;
+            }
+
+            try
+            {
+                UnityEngine.SceneManagement.Scene scene =
+                    UnityEngine.SceneManagement.SceneManager.GetSceneByName(sceneName);
+                return scene.IsValid() && scene.isLoaded;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsLoadingOrRestoreInProgress()
+        {
+            try
+            {
+                if (SaveGameSystem.IsRestoreInProgress() || SaveGameSystem.IsSceneRestoreInProgress())
+                {
+                    return true;
+                }
+
+                if (InterfaceManager.TryGetPanel<Panel_Loading>(out Panel_Loading? loadingPanel) &&
+                    loadingPanel != null &&
+                    loadingPanel.IsEnabled())
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore if static managers are not initialized yet
+            }
+
+            return false;
+        }
+
+        private static bool IsPrimarySceneSettledAfterTransition()
+        {
+            try
+            {
+                if (IsLoadingOrRestoreInProgress())
+                {
+                    return false;
+                }
+
+                if (GameManager.IsMainMenuActive())
+                {
+                    return true;
+                }
+
+                string? activeScene = GameManager.m_ActiveScene;
+                if (string.IsNullOrWhiteSpace(activeScene) ||
+                    TabletopSpawnRules.IsBootstrapOrTransitScene(activeScene) ||
+                    !IsUnitySceneLoaded(activeScene))
+                {
+                    return false;
+                }
+
+                return GameManager.GetPlayerManagerComponent() != null;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static bool CanTriggerGameplayQuickOpen()

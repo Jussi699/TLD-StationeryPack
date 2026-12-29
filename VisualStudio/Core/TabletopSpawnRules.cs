@@ -59,9 +59,26 @@ namespace StationeryPack.Core
             "chair", "lamp", "leg", "cloth", "drawer", "stool", "bench_seat", "picnic", "trigger", "collider_floor"
         };
 
+        private static readonly string[] AdditiveSubSceneSuffixes =
+        {
+            "_SANDBOX",
+            "_WILDLIFE",
+            "_DLC01",
+            "_VFX",
+            "_AUDIO",
+            "_LIGHTING",
+            "_SHADOW",
+            "_TRIGGERS",
+            "_NAV",
+            "_STREAM",
+            "_TERRAIN",
+            "_PROPS",
+            "_STORY"
+        };
+
         public static int GetMaxItemsForScene(string? sceneName)
         {
-            if (string.IsNullOrWhiteSpace(sceneName))
+            if (string.IsNullOrWhiteSpace(sceneName) || IsAdditiveSubScene(sceneName))
             {
                 return 0;
             }
@@ -78,6 +95,100 @@ namespace StationeryPack.Core
         }
 
         public static bool IsTabletopScene(string? sceneName) => GetMaxItemsForScene(sceneName) > 0;
+
+        public static bool IsAdditiveSubScene(string? sceneName)
+        {
+            if (string.IsNullOrWhiteSpace(sceneName))
+            {
+                return false;
+            }
+
+            string trimmed = sceneName.Trim();
+            if (trimmed.Contains("_STREAM", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            foreach (string suffix in AdditiveSubSceneSuffixes)
+            {
+                if (trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static bool IsMainMenuScene(string? sceneName) =>
+            !string.IsNullOrWhiteSpace(sceneName) &&
+            sceneName.Contains("MainMenu", StringComparison.OrdinalIgnoreCase);
+
+        public static bool IsBootstrapOrTransitScene(string? sceneName)
+        {
+            if (string.IsNullOrWhiteSpace(sceneName))
+            {
+                return true;
+            }
+
+            string trimmed = sceneName.Trim();
+            return trimmed.Equals("Empty", StringComparison.OrdinalIgnoreCase) ||
+                   trimmed.Equals("Boot", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Determines whether unloading <paramref name="unloadedSceneName"/> represents leaving the primary
+        /// gameplay scene (requiring <c>IsSceneTransitioning = true</c> and closing the notebook overlay),
+        /// rather than an additive or streaming sub-scene unloading mid-gameplay while the master scene stays loaded.
+        /// </summary>
+        public static bool ShouldBeginPrimarySceneTransitionOnUnload(
+            string? unloadedSceneName,
+            string? currentActiveSceneName,
+            bool isCurrentActiveSceneStillLoaded,
+            bool isLoadingTransitionActive = false)
+        {
+            if (string.IsNullOrWhiteSpace(unloadedSceneName) ||
+                IsMainMenuScene(unloadedSceneName) ||
+                IsBootstrapOrTransitScene(unloadedSceneName) ||
+                IsAdditiveSubScene(unloadedSceneName))
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(currentActiveSceneName) &&
+                !IsMainMenuScene(currentActiveSceneName) &&
+                !IsBootstrapOrTransitScene(currentActiveSceneName) &&
+                !string.Equals(unloadedSceneName, currentActiveSceneName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (unloadedSceneName.StartsWith(currentActiveSceneName + "_", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                if (isCurrentActiveSceneStillLoaded && !isLoadingTransitionActive)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Determines whether initializing <paramref name="initializedSceneName"/> completes a primary scene
+        /// transition (ignoring intermediate <c>Boot</c>/<c>Empty</c> transit scenes and additive sub-scenes).
+        /// </summary>
+        public static bool ShouldClearSceneTransitionOnInitialize(string? initializedSceneName)
+        {
+            if (string.IsNullOrWhiteSpace(initializedSceneName) ||
+                IsBootstrapOrTransitScene(initializedSceneName) ||
+                IsAdditiveSubScene(initializedSceneName))
+            {
+                return false;
+            }
+
+            return true;
+        }
 
         /// <summary>
         /// Maps a TLD <c>ExperienceModeType</c> name to a spawn tier; custom and story modes use Voyager,

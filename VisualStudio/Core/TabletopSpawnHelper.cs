@@ -9,22 +9,9 @@ namespace StationeryPack.Core
     /// </summary>
     internal static class TabletopSpawnHelper
     {
-        private static readonly string[] AdditiveSubSceneSuffixes =
-        {
-            "_SANDBOX",
-            "_WILDLIFE",
-            "_DLC01",
-            "_VFX",
-            "_AUDIO",
-            "_LIGHTING",
-            "_SHADOW",
-            "_TRIGGERS",
-            "_NAV"
-        };
-
         public static void TrySpawnInScene(string? sceneName, StationerySaveManager? saveManager)
         {
-            if (string.IsNullOrWhiteSpace(sceneName) || saveManager == null || IsAdditiveSubScene(sceneName))
+            if (string.IsNullOrWhiteSpace(sceneName) || saveManager == null || TabletopSpawnRules.IsAdditiveSubScene(sceneName))
             {
                 return;
             }
@@ -99,19 +86,6 @@ namespace StationeryPack.Core
             {
                 MelonLogger.Warning($"[{BuildInfo.Name}] Tabletop spawn failed in '{sceneName}': {ex.Message}");
             }
-        }
-
-        private static bool IsAdditiveSubScene(string sceneName)
-        {
-            foreach (string suffix in AdditiveSubSceneSuffixes)
-            {
-                if (sceneName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         internal static SpawnDifficultyTier ResolveCurrentDifficultyTier()
